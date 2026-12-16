@@ -288,13 +288,11 @@ void MainWindow::OnCreate()
 	if(bWrapText)
 		set_wrap_activated(true);
 
-#ifdef HAVE_ENCHANT
 	//restore spellcheck option (default off)
 	bool bSpellCheck = false;
 	g_objIni.GetValue("Display", "SpellCheck", bSpellCheck);
 	if(bSpellCheck)
 		set_spellcheck_activated(true);
-#endif
 
 	//restore tree wrapping option
 	g_objIni.GetValue("Display", "WrapTree", g_bWrapTree);
@@ -698,9 +696,7 @@ GtkWidget* MainWindow::create_main_win ()
 
 	//modify context menu for text view widget
 	g_signal_connect(G_OBJECT(textview1), "populate-popup", G_CALLBACK(on_textview_populate_popup), NULL);
-#ifdef HAVE_ENCHANT
 	spellcheck_init(textview1);
-#endif
 	syntax_init(textview1);
 
 #ifdef _NOKIA_MAEMO
@@ -1126,9 +1122,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GtkWidget *menutool1;
 	GtkWidget *menufull1;
 	GtkWidget *wrap1;
-#ifdef HAVE_ENCHANT
 	GtkWidget *spellcheck1;
-#endif
 	GtkWidget *options1;
 	GtkWidget *shortcuts1;
 	GtkWidget *undo1;
@@ -1617,12 +1611,10 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	if(nPos >= 0 && !g_shortcuts[nPos].IsEmpty())
 		gtk_widget_add_accelerator (wrap1, "activate", accel_group, g_shortcuts[nPos].m_nKey, (GdkModifierType)g_shortcuts[nPos].GetModifierFlags(), (GtkAccelFlags)(GTK_ACCEL_VISIBLE));
 
-#ifdef HAVE_ENCHANT
 	spellcheck1 = gtk_check_menu_item_new_with_mnemonic (_("_Spellcheck"));
 	gtk_check_menu_item_set_show_toggle(GTK_CHECK_MENU_ITEM(spellcheck1), TRUE);
 	gtk_widget_show (spellcheck1);
 	gtk_container_add (GTK_CONTAINER (menu3), spellcheck1);
-#endif
 
 	textonly1 = gtk_menu_item_new_with_mnemonic (_("Change View _Mode"));
 	gtk_widget_show (textonly1);
@@ -2002,9 +1994,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	g_signal_connect (GTK_OBJECT (find2),	"activate", G_CALLBACK(on_find2_activate), NULL);
 	g_signal_connect (GTK_OBJECT (replace1),"activate", G_CALLBACK(on_find_replace_activate), NULL);
 	g_signal_connect (GTK_OBJECT (wrap1),	"activate", G_CALLBACK(on_wrap_activate), NULL);
-#ifdef HAVE_ENCHANT
 	g_signal_connect (GTK_OBJECT (spellcheck1), "activate", G_CALLBACK(on_spellcheck_activate), NULL);
-#endif
 	g_signal_connect (GTK_OBJECT (title1),	"activate", G_CALLBACK(on_show_node_titlebar_activate), NULL);
 	g_signal_connect (GTK_OBJECT (statbar1),"activate", G_CALLBACK(on_show_status_bar_activate), NULL);
 	g_signal_connect (GTK_OBJECT (menutool1),"activate", G_CALLBACK(on_show_toolbar_activate), NULL);
@@ -2029,9 +2019,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GLADE_HOOKUP_OBJECT (window1, new1, "new1");
 	GLADE_HOOKUP_OBJECT (window1, open1, "open1");
 	GLADE_HOOKUP_OBJECT (window1, wrap1, "wrap1");
-#ifdef HAVE_ENCHANT
 	GLADE_HOOKUP_OBJECT (window1, spellcheck1, "spellcheck1");
-#endif
 	GLADE_HOOKUP_OBJECT (window1, title1, "title1");
 	GLADE_HOOKUP_OBJECT (window1, menutool1, "menutool1");
 	GLADE_HOOKUP_OBJECT (window1, find1, "find1");
