@@ -1,6 +1,45 @@
 NoteCase 1.9.8 - changelog
 ===========================
 
+16.12.2026 Spellcheck loads enchant with dlopen
+------------------------------------------------
+Spellchecking no longer links against libenchant-2. The library
+is loaded at run time with dlopen (libenchant-2.so.2, fallback
+libenchant-2.so) the first time spellchecking is enabled, and
+the enchant functions are resolved with dlsym. The binary
+starts normally without enchant installed, and building needs
+no enchant headers (the needed types are declared in
+src/SpellCheck.cpp). View > Spellcheck is always in the menu;
+enabling it without the library shows a message and unchecks
+itself, like the missing-dictionary case. A failed load is not
+cached, so installing libenchant-2 while NoteCase runs is
+picked up on the next attempt. With the library and a
+dictionary installed (Finnish: libenchant-2-voikko + voikko-fi)
+spellchecking works as before.
+
+- src/SpellCheck.cpp/.h: dlopen loader, own opaque
+  EnchantBroker/EnchantDict types and function-pointer types,
+  all enchant calls through the loaded pointers. Dictionary
+  messages now name libenchant-2-voikko + voikko-fi instead of
+  the nonexistent hunspell-fi.
+- src/MainWnd.cpp, src/callbacks.cpp/.h: HAVE_ENCHANT guards
+  removed, spellcheck menu item always present.
+- Makefile: pkg-config enchant detection and enchant linking
+  removed; spellcheck code always compiled (-ldl was already
+  in the LD definition).
+
+Testing: syntax-checked with stub GTK headers (no GTK2 dev or
+enchant in the test environment). Harness with the real
+SpellCheck.cpp and stub GTK functions: without libenchant-2,
+enabling spellcheck shows the message and returns false, the
+program runs; with a fake libenchant-2.so.2 implementing the
+six symbols, spellcheck enables, marks the misspelled word and
+offers the suggestion; a library missing the symbols is
+rejected the same way as a missing library. DT_NEEDED has no
+enchant entry. First real build on Petri's machine:
+make -j$(nproc).
+
+
 16.12.2026 Automatic import of script and C files
 ----------------------------------------------------------
 File > Import now recognises shell and C source files itself,
