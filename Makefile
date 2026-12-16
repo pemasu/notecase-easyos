@@ -241,7 +241,7 @@ OBJS= $(OBJ)/main.o $(OBJ)/support.o $(OBJ)/callbacks.o $(OBJ)/interface.o $(OBJ
  $(OBJ)/IOLayerEnc.o $(OBJ)/File64.o $(OBJ)/FormatIOEncHtml.o $(OBJ)/FormatIOHtml.o \
  $(OBJ)/FormatIOGjots2.o $(OBJ)/HtmlParser.o $(OBJ)/NoteDocument.o $(OBJ)/FormatIOBase.o \
  $(OBJ)/NoteNode.o $(OBJ)/SHA1.o $(OBJ)/PortableTrayIcon.o $(OBJ)/Base64.o\
- $(OBJ)/SingleInstance.o $(OBJ)/TreeView.o $(OBJ)/TextView.o $(OBJ)/SpellCheck.o $(OBJ)/SyntaxHighlight.o $(OBJ)/LineNumbers.o $(OBJ)/MainWnd.o \
+ $(OBJ)/SingleInstance.o $(OBJ)/TreeView.o $(OBJ)/TextView.o $(OBJ)/SpellCheck.o $(OBJ)/LineNumbers.o $(OBJ)/MainWnd.o \
  $(OBJ)/FormatIOStickyNotes.o $(OBJ)/NodePropertiesDlg.o $(OBJ)/debug.o \
  $(OBJ)/IOProcess.o $(OBJ)/IOLayerZlib.o $(OBJ)/IOLayerFile64.o $(OBJ)/IOLayerBase.o \
  $(OBJ)/IOLayerRedirect.o $(OBJ)/FileExportDlg.o $(OBJ)/FormatIOTxt.o $(OBJ)/FormatIOMarkdown.o $(OBJ)/FormatIOOpml.o $(OBJ)/FindReplaceDlg.o \
@@ -432,9 +432,6 @@ $(OBJ)/TextView.o: $(GUIPATH)/TextView.cpp $(GUIPATH)/TextView.h
 
 $(OBJ)/SpellCheck.o: $(GUIPATH)/SpellCheck.cpp $(GUIPATH)/SpellCheck.h
 	$(CC) $(FLAGS) -c $(GUIPATH)/SpellCheck.cpp -o $(OBJ)/SpellCheck.o  $(GTKCFLAGS)
-
-$(OBJ)/SyntaxHighlight.o: $(GUIPATH)/SyntaxHighlight.cpp $(GUIPATH)/SyntaxHighlight.h
-	$(CC) $(FLAGS) -c $(GUIPATH)/SyntaxHighlight.cpp -o $(OBJ)/SyntaxHighlight.o  $(GTKCFLAGS)
 
 $(OBJ)/LineNumbers.o: $(GUIPATH)/LineNumbers.cpp $(GUIPATH)/LineNumbers.h
 	$(CC) $(FLAGS) -c $(GUIPATH)/LineNumbers.cpp -o $(OBJ)/LineNumbers.o  $(GTKCFLAGS)

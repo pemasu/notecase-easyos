@@ -23,6 +23,10 @@
 static GtkWidget *g_pTextView = NULL;
 static bool g_bEnabled = false;
 static int g_nDigitWidth = 0;	//measured width of one digit, 0 = unknown
+static PangoLayout *g_pLayout = NULL; //cached, recreated on style-set
+static gdouble g_dLastScroll = -1;
+static int g_nLastAllocW = -1;
+static int g_nLastAllocH = -1;
 
 #define LN_MIN_DIGITS	4	//stable margin width for most nodes
 #define LN_PAD_LEFT	3
@@ -139,7 +143,9 @@ static gboolean OnExpose(GtkWidget *widget, GdkEventExpose *event, gpointer)
 		GdkRectangle rect;
 		gtk_text_view_get_visible_rect(GTK_TEXT_VIEW(g_pTextView), &rect);
 		if(rect.height > 0){
-			PangoLayout *layout = gtk_widget_create_pango_layout(widget, NULL);
+			if(!g_pLayout)
+				g_pLayout = gtk_widget_create_pango_layout(widget, NULL);
+			PangoLayout *layout = g_pLayout;
 			if(layout)
 				pango_cairo_update_layout(cr, layout);
 			//start at the exposed area, not just the visible
@@ -190,8 +196,7 @@ static gboolean OnExpose(GtkWidget *widget, GdkEventExpose *event, gpointer)
 				if(!gtk_text_iter_forward_line(&iter))
 					break;
 			}
-			if(layout)
-				g_object_unref(G_OBJECT(layout));
+			//layout stays cached in g_pLayout
 		}
 	}
 	cairo_destroy(cr);
@@ -206,13 +211,24 @@ static void OnBufferChanged(GtkTextBuffer *, gpointer)
 	QueueMarginDraw();
 }
 
-static void OnScroll(GtkAdjustment *, gpointer)
+static void OnScroll(GtkAdjustment *adj, gpointer)
 {
+	gdouble dValue = adj->value;
+	if(dValue == g_dLastScroll)
+		return; //layout settling repeats the same value;
+		        //invalidating the whole gutter each time forced
+		        //synchronous layout validation in the expose
+	g_dLastScroll = dValue;
 	QueueMarginDraw();
 }
 
-static void OnSizeAllocate(GtkWidget *, GtkAllocation *, gpointer)
+static void OnSizeAllocate(GtkWidget *, GtkAllocation *alloc, gpointer)
 {
+	if(!alloc || (alloc->width == g_nLastAllocW &&
+	              alloc->height == g_nLastAllocH))
+		return;
+	g_nLastAllocW = alloc->width;
+	g_nLastAllocH = alloc->height;
 	//wrap points and line heights may have changed
 	QueueMarginDraw();
 }
@@ -220,6 +236,7 @@ static void OnSizeAllocate(GtkWidget *, GtkAllocation *, gpointer)
 static void OnStyleSet(GtkWidget *, GtkStyle *, gpointer)
 {
 	g_nDigitWidth = 0;	//font may have changed, measure again
+	if(g_pLayout){ g_object_unref(G_OBJECT(g_pLayout)); g_pLayout = NULL; }
 	UpdateMarginWidth();
 	QueueMarginDraw();
 }

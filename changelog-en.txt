@@ -1,6 +1,89 @@
 NoteCase 1.9.8 - changelog
 ===========================
 
+16.12.2026 Spellcheck locale dictionary fix
+-------------------------------------------
+With LANG=fi_FI.UTF-8 spellchecking fell back to English and
+asked to install voikko, even with libenchant-2-voikko and
+voikko-fi installed. The dictionary opener probed and
+requested the regional tag "fi_FI" before "fi"; voikko
+installs plain "fi", and the failed "fi_FI" attempt
+apparently spoiled the following "fi" attempt.
+
+The language part of the locale is now requested directly
+(fi_FI -> "fi"), with no broker_dict_exists() probing, then
+en_US / en as fallback. LC_ALL, LC_MESSAGES and LANG are
+checked in that order, skipping C/POSIX values. Opening the
+language part no longer triggers the "dictionary not found"
+warning. Testing on EasyOS (compile on devx, run on main)
+still pending.
+
+16.12.2026 Node-switch freeze fixes
+----------------------------------------
+Switching between nodes (e.g. script nodes with long lines)
+could freeze the window grey and unresponsive, even with
+syntax highlighting removed. Causes found in the node-switch
+path and fixed:
+
+- Margin expose feedback loop: every text expose queued both
+  gray margins for redraw, and the margin expose handler
+  hid/showed the bottom margin depending on the horizontal
+  scrollbar. The visibility change altered the allocation,
+  which queued a new text expose, and so on. Switching to a
+  node whose line lengths toggle the horizontal scrollbar
+  could spin this cycle forever. Margins are now queued once
+  per node switch, never hidden/shown from expose, and
+  redraw-on-allocate is off for the text view and margins.
+- RefreshTextFormat created a fresh anonymous GtkTextTag for
+  every format segment (and every link) on every node switch.
+  remove_all_tags only unapplies tags, so the buffer tag
+  table grew without bound and switching got slower each
+  time. Named tags are now reused (one per style/colour).
+- Format end-tag lookup rescanned the format list forward
+  for every begin tag (quadratic); it is now one backward
+  pass with identical results.
+- Spellcheck: scroll/size handlers deduplicated, a pass for
+  the same range on an unchanged buffer is skipped, and
+  byte->char offset conversion is incremental instead of
+  rescanning from the start for every misspelled word
+  (quadratic when most words are unknown).
+- Line numbers: scroll/size deduplication and a cached
+  PangoLayout instead of recreating it on every expose.
+- clear_formatting / indent 0 ms timers are coalesced to at
+  most one pending each; a pending clear-formatting refresh
+  is skipped if the user already switched nodes.
+
+Testing: harness verified identical format-pair matching
+(200 random trials) and identical spellcheck char offsets,
+with the quadratic cases dropping from ~0.1-0.17 s to
+~0 ms; changed files syntax-checked with stub GTK headers.
+Compiled on EasyOS devx and run on main 16.12.2026:
+node switching no longer freezes.
+
+16.12.2026 Syntax highlighting removed
+----------------------------------------
+The light Bash/C syntax highlighting added earlier today is
+removed again: the dynamic highlighting of the visible range
+made scrolling large script nodes sluggish. Code nodes are
+plain text now. The per-node source language (Node Properties
+> Source language: None / Bash / C), script import shebang
+recognition and the document property are kept, because they
+mark code nodes, and code nodes are still not spellchecked.
+Line numbers, spellcheck, import/export and picture scaling
+are unchanged.
+
+- src/SyntaxHighlight.cpp/.h removed, with syntax_init /
+  syntax_set_language calls in MainWnd.cpp and callbacks.cpp.
+- src/callbacks.cpp: IsCodeLanguage() helper for the
+  spellcheck code-node flag.
+- Makefile: SyntaxHighlight.o removed.
+- README.md updated.
+
+Testing: syntax-checked with stub GTK headers, grep confirms
+no highlighting code remains (the syntax_highlight document
+property name is kept for compatibility with existing
+documents).
+
 16.12.2026 Line numbers in the left margin
 ------------------------------------------
 View > Line Numbers is back (default off, stored in the INI

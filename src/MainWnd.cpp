@@ -21,7 +21,6 @@
 #include "lib/NoteDocument.h"
 #include "lib/IniFile.h"
 #include "SpellCheck.h"
-#include "SyntaxHighlight.h"
 #include "LineNumbers.h"
 #include "lib/FilePath.h"
 #include "PortableTrayIcon.h"
@@ -421,7 +420,8 @@ void MainWindow::OnCreate()
 		//code to register drawing over text view
 		g_signal_connect (G_OBJECT (textview), "expose_event", G_CALLBACK(textview_expose_event_cb), NULL);
 		gtk_widget_set_app_paintable (textview, TRUE);
-		gtk_widget_set_redraw_on_allocate (textview, TRUE);
+		//no redraw-on-allocate: it forced a full redraw on every
+		//allocation wobble (scrollbar toggling on node switch)
 	}
 
 	//init link color
@@ -635,7 +635,7 @@ GtkWidget* MainWindow::create_main_win ()
 		gtk_widget_set_size_request(margin1, -1, 5);
 		gtk_box_pack_start (GTK_BOX (vbox2), margin1, FALSE, FALSE, 0);
 		gtk_widget_set_app_paintable (margin1, TRUE);
-		gtk_widget_set_redraw_on_allocate   (margin1, TRUE);
+		//no redraw-on-allocate (expose feedback, see callbacks.cpp)
 		g_signal_connect (G_OBJECT (margin1), "expose_event", G_CALLBACK(textview1_expose_event_cb), NULL);
 	}
 
@@ -650,8 +650,7 @@ GtkWidget* MainWindow::create_main_win ()
 		margin2 = gtk_label_new ("");
 		gtk_widget_show (margin2);
 		gtk_widget_set_size_request(margin2, -1, 5);
-		gtk_widget_set_app_paintable (margin1, TRUE);
-		gtk_widget_set_redraw_on_allocate (margin2, TRUE);
+		gtk_widget_set_app_paintable (margin2, TRUE);
 		gtk_box_pack_start (GTK_BOX (vbox2), margin2, FALSE, FALSE, 0);
 		g_signal_connect (G_OBJECT (margin2), "expose_event", G_CALLBACK(textview1_expose_event_cb), NULL);
 	}
@@ -704,7 +703,6 @@ GtkWidget* MainWindow::create_main_win ()
 	//modify context menu for text view widget
 	g_signal_connect(G_OBJECT(textview1), "populate-popup", G_CALLBACK(on_textview_populate_popup), NULL);
 	spellcheck_init(textview1);
-	syntax_init(textview1);
 	linenumbers_init(textview1);
 
 #ifdef _NOKIA_MAEMO

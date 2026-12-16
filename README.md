@@ -28,8 +28,7 @@ Removed along the way (467 lines net):
 - Makefile autodetection for gtksourceview/gnome-vfs
 
 Features lost in the GtkSourceView removal:
-- Syntax highlighting for arbitrary languages (Bash and C are
-  covered by the light replacement below)
+- Syntax highlighting
 - Per-node "Source Language" selection beyond None/Bash/C (the
   field is kept in the document format, so old documents open
   unchanged)
@@ -60,14 +59,6 @@ Features added
   The original picture in the document is untouched, saving and
   "Save picture" keep original quality. Resizing the window
   rescales the pictures.
-- Light syntax highlighting for Bash and C only, using GtkTextTags
-  (keywords, strings, comments, numbers, C preprocessor lines,
-  Bash variables). Per-node choice in Node Properties > Source
-  language: None / Bash / C. This is a reduced replacement for the
-  lost GtkSourceView highlighting: two languages, simple tokenizer,
-  not a parser. Geany is still the better code editor.
-  Highlighting covers the visible range only, so large code
-  nodes stay responsive; scrolling highlights the new range.
 - Line numbers in the left margin, View > Line Numbers
   (default off, setting stored in the INI file). Drawn into the
   GtkTextView left border window with theme colors, right
@@ -79,7 +70,8 @@ Features added
   files and sets the language automatically. Extensionless scripts
   (the EasyOS style) are recognised by their shebang line
   (#!/bin/sh, #!/bin/bash, #!/usr/bin/env bash, busybox variants),
-  so highlighting works immediately with no manual steps.
+  so code nodes are recognised with no manual steps
+  (and are not spellchecked).
 
 Unchanged from the original: document format, encryption,
 attachments, embedded pictures, hyperlinks, HTML/txt export,
@@ -88,5 +80,5 @@ undo/redo.
 Tested on EasyOS Excalibur: compiles with make -j$(nproc), open,
 create node, paste text, save and reopen, attachments, hyperlinks,
 Markdown/OPML export and import, Finnish spellcheck, picture
-scaling, Bash/C highlighting, script import and line
+scaling, script import and line
 numbers all work.

@@ -51,7 +51,7 @@ public:
 	time_t	m_nCreated;
 	time_t	m_nModified;
 	bool	m_bFinished;
-	std::string m_strSourceLanguage;	//"", "bash" or "c" (syntax highlighting)
+	std::string m_strSourceLanguage;	//"", "bash" or "c" (code node marker)
 
 protected:
 	GtkWidget* create_node_properties_dialog ();

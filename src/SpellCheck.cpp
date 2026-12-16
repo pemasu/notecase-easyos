@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "SpellCheck.h"
+#include <algorithm>
 #include <glib.h>
 #include <cstdlib>
 #include <cstring>
@@ -171,6 +172,13 @@ static std::string g_strLang;
 static bool g_bEnabled = false;
 static bool g_bCodeNode = false;	//bash/c node: no spellchecking
 static guint g_nTimer = 0;
+static unsigned int g_nBufferGen = 0;   //bumped on every buffer change
+static unsigned int g_nCheckedGen = 0;  //generation of last completed pass
+static int g_nCheckedStart = -1;        //range of last completed pass
+static int g_nCheckedEnd = -1;
+static gdouble g_dLastScroll = -1;      //scroll/size dedup
+static int g_nLastAllocW = -1;
+static int g_nLastAllocH = -1;
 
 static GtkTextTag *GetSpellTag(GtkTextBuffer *buffer)
 {
@@ -204,10 +212,10 @@ static void ClearMarks()
 
 //visible text range plus a few lines of margin, snapped to line
 //boundaries so words/tokens at the edge are not split. Only this
-//range is processed: in a large node, checking/highlighting the
+//range is processed: in a large node, checking the
 //whole text on every edit made typing lag. Scrolling schedules a
 //new pass for the newly visible range (debounced like edits).
-//(duplicated in SpellCheck.cpp and SyntaxHighlight.cpp, keep in sync)
+
 static void GetVisibleRange(GtkWidget *textview, GtkTextIter *pStart, GtkTextIter *pEnd)
 {
 	GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(textview));
@@ -289,6 +297,13 @@ static gboolean RecheckIdle(gpointer)
 	//checking a large script node word by word made typing lag
 	GtkTextIter start, end;
 	GetVisibleRange(g_pTextView, &start, &end);
+	//same range, unchanged buffer: marks from the last pass are
+	//still valid, do not clear/reapply/recheck (layout settling
+	//after a node switch fired this repeatedly)
+	if(g_nCheckedGen == g_nBufferGen &&
+	   g_nCheckedStart == gtk_text_iter_get_offset(&start) &&
+	   g_nCheckedEnd == gtk_text_iter_get_offset(&end))
+		return FALSE;
 	int nBaseOffset = gtk_text_iter_get_offset(&start);
 	gchar *szText = gtk_text_buffer_get_text(buffer, &start, &end, FALSE);
 	if(!szText)
@@ -301,18 +316,32 @@ static gboolean RecheckIdle(gpointer)
 	ClearMarksRange(&start, &end);
 	GtkTextTag *tag = GetSpellTag(buffer);
 	std::vector<SpellWord> words = SpellSplitWords(strText);
+	//byte offsets -> char offsets incrementally: words are in
+	//order, so advance a cursor instead of rescanning the text
+	//from the start for every misspelled word (quadratic when
+	//most words are unknown, e.g. a script in a plain node)
+	const char *pCursor = strText.c_str();
+	int nCursorByte = 0;
+	int nCursorChar = 0;
 	for(size_t i = 0; i < words.size(); i++){
 		const std::string& w = words[i].strWord;
 		if(0 != g_enchant.dict_check(g_pDict, w.c_str(), (ssize_t)w.size())){
-			//byte offsets -> char offsets, relative to range start
-			int nCharStart = nBaseOffset + (int)g_utf8_pointer_to_offset(strText.c_str(), strText.c_str() + words[i].nStart);
-			int nCharEnd = nBaseOffset + (int)g_utf8_pointer_to_offset(strText.c_str(), strText.c_str() + words[i].nEnd);
+			nCursorChar += (int)g_utf8_pointer_to_offset(pCursor, strText.c_str() + words[i].nStart);
+			pCursor = strText.c_str() + words[i].nStart;
+			nCursorByte = words[i].nStart;
+			int nCharStart = nBaseOffset + nCursorChar;
+			int nWordChars = (int)g_utf8_pointer_to_offset(pCursor, strText.c_str() + words[i].nEnd);
+			int nCharEnd = nCharStart + nWordChars;
+			(void)nCursorByte;
 			GtkTextIter itStart, itEnd;
 			gtk_text_buffer_get_iter_at_offset(buffer, &itStart, nCharStart);
 			gtk_text_buffer_get_iter_at_offset(buffer, &itEnd, nCharEnd);
 			gtk_text_buffer_apply_tag(buffer, tag, &itStart, &itEnd);
 		}
 	}
+	g_nCheckedGen = g_nBufferGen;
+	g_nCheckedStart = gtk_text_iter_get_offset(&start);
+	g_nCheckedEnd = gtk_text_iter_get_offset(&end);
 	return FALSE;
 }
 
@@ -325,21 +354,32 @@ static void ScheduleRecheck()
 
 static void OnBufferChanged(GtkTextBuffer*, gpointer)
 {
+	g_nBufferGen++;
 	if(g_bEnabled && !g_bCodeNode)
 		ScheduleRecheck();
 }
 
 //scrolling/resizing brings new text into view: check that range
-static void OnScrollChanged(GtkAdjustment*, gpointer)
+static void OnScrollChanged(GtkAdjustment *adj, gpointer)
 {
-	if(g_bEnabled && !g_bCodeNode)
-		ScheduleRecheck();
+	if(!g_bEnabled || g_bCodeNode)
+		return;
+	gdouble dValue = adj->value;
+	if(dValue == g_dLastScroll)
+		return; //layout settling repeats the same value
+	g_dLastScroll = dValue;
+	ScheduleRecheck();
 }
 
-static void OnSizeAllocate(GtkWidget*, GtkAllocation*, gpointer)
+static void OnSizeAllocate(GtkWidget*, GtkAllocation *alloc, gpointer)
 {
-	if(g_bEnabled && !g_bCodeNode)
-		ScheduleRecheck();
+	if(!g_bEnabled || g_bCodeNode || !alloc)
+		return;
+	if(alloc->width == g_nLastAllocW && alloc->height == g_nLastAllocH)
+		return;
+	g_nLastAllocW = alloc->width;
+	g_nLastAllocH = alloc->height;
+	ScheduleRecheck();
 }
 
 void spellcheck_init(GtkWidget *textview)
@@ -364,41 +404,71 @@ void spellcheck_set_code_node(bool bCodeNode)
 		ScheduleRecheck();
 }
 
-//try locale language, then language part, then en_US / en
+//system locale language, stripped of .UTF-8 / @modifier.
+//Check LC_ALL, LC_MESSAGES and LANG in that order and use the
+//first real language: an LC_ALL=C (or POSIX) left in the
+//environment must not hide a LANG=fi_FI.UTF-8 behind it, or
+//auto would fall straight through to the en_US fallback.
+static std::string LocaleLanguage()
+{
+	static const char *aszVars[] = { "LC_ALL", "LC_MESSAGES", "LANG" };
+	for(size_t i = 0; i < sizeof(aszVars) / sizeof(aszVars[0]); i++){
+		const char *szLang = getenv(aszVars[i]);
+		if(!szLang || !*szLang)
+			continue;
+		std::string strLocale = szLang;
+		size_t nPos = strLocale.find_first_of(".@");
+		if(nPos != std::string::npos)
+			strLocale = strLocale.substr(0, nPos);
+		if(strLocale.empty() || strLocale == "C" || strLocale == "POSIX")
+			continue;
+		return strLocale;
+	}
+	return "";
+}
+
+static void AddCandidate(std::vector<std::string>& lst,
+	const std::string& strLang)
+{
+	if(!strLang.empty() &&
+	   std::find(lst.begin(), lst.end(), strLang) == lst.end())
+		lst.push_back(strLang);
+}
+
+//open a dictionary for the system locale, then en_US / en.
+//strWanted gets the locale, strUsed the dictionary opened.
+//
+//The language part is requested directly: with
+//LANG=fi_FI.UTF-8 this requests "fi", and the regional tag
+//"fi_FI" is never probed or requested. Voikko installs plain
+//"fi", and probing/requesting "fi_FI" first apparently
+//spoiled the following "fi" attempt, so spellchecking fell
+//back to English even with libenchant-2-voikko + voikko-fi
+//installed. No broker_dict_exists() probing on this path
+//either; broker_request_dict() returns NULL for a missing
+//dictionary.
 static bool OpenDictionary(std::string& strUsed, std::string& strWanted)
 {
 	if(!g_pBroker)
 		g_pBroker = g_enchant.broker_init();
 	if(!g_pBroker)
 		return false;
-	const char *szLang = getenv("LC_ALL");
-	if(!szLang || !*szLang) szLang = getenv("LANG");
-	std::string strLocale = szLang ? szLang : "";
-	//strip .UTF-8 / @modifier
-	size_t nPos = strLocale.find_first_of(".@");
-	if(nPos != std::string::npos)
-		strLocale = strLocale.substr(0, nPos);
-	strWanted = strLocale;
+	strWanted = LocaleLanguage();
+	std::string strPart = strWanted.substr(0, strWanted.find('_'));
 
 	std::vector<std::string> lstTry;
-	if(!strLocale.empty() && strLocale != "C" && strLocale != "POSIX"){
-		lstTry.push_back(strLocale);
-		size_t nUnder = strLocale.find('_');
-		if(nUnder != std::string::npos)
-			lstTry.push_back(strLocale.substr(0, nUnder));
-	}
-	lstTry.push_back("en_US");
-	lstTry.push_back("en");
+	AddCandidate(lstTry, strPart);
+	AddCandidate(lstTry, "en_US");
+	AddCandidate(lstTry, "en");
 
 	for(size_t i = 0; i < lstTry.size(); i++){
-		if(g_enchant.broker_dict_exists(g_pBroker, lstTry[i].c_str())){
-			g_pDict = g_enchant.broker_request_dict(g_pBroker, lstTry[i].c_str());
-			if(g_pDict){
-				strUsed = lstTry[i];
-				return true;
-			}
+		g_pDict = g_enchant.broker_request_dict(g_pBroker, lstTry[i].c_str());
+		if(g_pDict){
+			strUsed = lstTry[i];
+			return true;
 		}
 	}
+	g_pDict = NULL;
 	return false;
 }
 
@@ -425,8 +495,12 @@ bool spellcheck_set_enabled(bool bEnable)
 			return false;
 		}
 		g_strLang = strUsed;
+		//no warning when the language part of the locale was
+		//opened (fi_FI locale -> "fi" dictionary is success,
+		//not a fallback)
+		std::string strPart = strWanted.substr(0, strWanted.find('_'));
 		if(!strWanted.empty() && strUsed != strWanted &&
-		   strUsed.compare(0, strWanted.size(), strWanted) != 0){
+		   strUsed != strPart){
 			std::string strMsg = _("Spellcheck: dictionary for ");
 			strMsg += strWanted;
 			strMsg += _(" not found, using ");
