@@ -10,6 +10,12 @@
 // comments, numbers, C preprocessor lines and bash variables.
 // Known limits: bash heredocs and $(...) inside double quotes are
 // coloured as plain string/text, C macro expansions are not parsed.
+// Highlighting covers the visible range (+ margin) only, so large
+// code nodes stay responsive; scrolling highlights the new range.
+// Tokenizing starts up to 200 lines before the visible range so a
+// multi-line comment/string starting there is coloured correctly,
+// but one starting even earlier (or a heredoc) can be miscoloured
+// until its end is scrolled past and the range is re-tokenized.
 ////////////////////////////////////////////////////////////////////////////
 
 #include "SyntaxHighlight.h"
@@ -374,6 +380,13 @@ static void CreateTags(GtkTextBuffer *buffer)
 		"foreground", "#006666", NULL);
 }
 
+static void ClearMarksRange(GtkTextIter *pStart, GtkTextIter *pEnd)
+{
+	GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(g_pTextView));
+	for(int i = 0; i < 6; i++)
+		gtk_text_buffer_remove_tag_by_name(buffer, g_lstTagNames[i], pStart, pEnd);
+}
+
 static void ClearMarks()
 {
 	if(!g_pTextView)
@@ -381,8 +394,84 @@ static void ClearMarks()
 	GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(g_pTextView));
 	GtkTextIter start, end;
 	gtk_text_buffer_get_bounds(buffer, &start, &end);
-	for(int i = 0; i < 6; i++)
-		gtk_text_buffer_remove_tag_by_name(buffer, g_lstTagNames[i], &start, &end);
+	ClearMarksRange(&start, &end);
+}
+
+//visible text range plus a few lines of margin, snapped to line
+//boundaries so words/tokens at the edge are not split. Only this
+//range is processed: in a large node, checking/highlighting the
+//whole text on every edit made typing lag. Scrolling schedules a
+//new pass for the newly visible range (debounced like edits).
+//(duplicated in SpellCheck.cpp and SyntaxHighlight.cpp, keep in sync)
+static void GetVisibleRange(GtkWidget *textview, GtkTextIter *pStart, GtkTextIter *pEnd)
+{
+	GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(textview));
+	GdkRectangle rect;
+	gtk_text_view_get_visible_rect(GTK_TEXT_VIEW(textview), &rect);
+	if(rect.width <= 1 || rect.height <= 1){
+		//not laid out yet: first lines for now, the size-allocate
+		//and scroll handlers schedule a proper pass later
+		gtk_text_buffer_get_start_iter(buffer, pStart);
+		*pEnd = *pStart;
+		gtk_text_iter_forward_lines(pEnd, 50);
+		gtk_text_iter_forward_to_line_end(pEnd);
+		return;
+	}
+	gtk_text_view_get_line_at_y(GTK_TEXT_VIEW(textview), pStart, rect.y, NULL);
+	gtk_text_view_get_line_at_y(GTK_TEXT_VIEW(textview), pEnd,
+		rect.y + rect.height - 1, NULL);
+	int nVisStart = gtk_text_iter_get_offset(pStart);
+	int nVisEnd = gtk_text_iter_get_offset(pEnd);
+	gtk_text_iter_backward_lines(pStart, 5);
+	gtk_text_iter_set_line_offset(pStart, 0);
+	gtk_text_iter_forward_lines(pEnd, 5);
+	gtk_text_iter_forward_to_line_end(pEnd);
+	//cap a huge single paragraph (e.g. minified one-liner) so the
+	//pass stays bounded even when line snapping expands far
+	const int nMaxChars = 262144;
+	if(gtk_text_iter_get_offset(pEnd) - gtk_text_iter_get_offset(pStart) > nMaxChars){
+		int nStart = nVisStart - 8192;
+		if(nStart < gtk_text_iter_get_offset(pStart))
+			nStart = gtk_text_iter_get_offset(pStart);
+		int nEnd = nVisEnd + 8192;
+		if(nEnd > gtk_text_iter_get_offset(pEnd))
+			nEnd = gtk_text_iter_get_offset(pEnd);
+		if(nEnd - nStart > nMaxChars)
+			nEnd = nStart + nMaxChars;
+		gtk_text_buffer_get_iter_at_offset(buffer, pStart, nStart);
+		gtk_text_buffer_get_iter_at_offset(buffer, pEnd, nEnd);
+		//do not split a word/token at the clamped edges
+		for(int i = 0; i < 1000 && gtk_text_iter_get_offset(pStart) < nVisStart; i++){
+			gunichar ch = gtk_text_iter_get_char(pStart);
+			if(ch == ' ' || ch == '\t' || ch == '\n')
+				break;
+			if(!gtk_text_iter_forward_char(pStart))
+				break;
+		}
+		for(int i = 0; i < 1000 && gtk_text_iter_get_offset(pEnd) > nVisEnd; i++){
+			GtkTextIter itPrev = *pEnd;
+			if(!gtk_text_iter_backward_char(&itPrev))
+				break;
+			gunichar ch = gtk_text_iter_get_char(&itPrev);
+			if(ch == ' ' || ch == '\t' || ch == '\n')
+				break;
+			*pEnd = itPrev;
+		}
+	}
+}
+
+//connect scroll/resize so newly visible text gets processed
+static void ConnectVisibleHandlers(GtkWidget *textview,
+	void (*pfnScroll)(GtkAdjustment*, gpointer),
+	void (*pfnSize)(GtkWidget*, GtkAllocation*, gpointer))
+{
+	GtkWidget *parent = gtk_widget_get_parent(textview);
+	if(parent && GTK_IS_SCROLLED_WINDOW(parent)){
+		GtkAdjustment *vadj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(parent));
+		if(vadj)
+			g_signal_connect(vadj, "value-changed", G_CALLBACK(pfnScroll), NULL);
+	}
+	g_signal_connect(textview, "size-allocate", G_CALLBACK(pfnSize), NULL);
 }
 
 static void ApplyHighlight()
@@ -390,22 +479,44 @@ static void ApplyHighlight()
 	if(!g_pTextView || g_nLang == SYNTAX_NONE)
 		return;
 	GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(g_pTextView));
-	GtkTextIter start, end;
-	gtk_text_buffer_get_bounds(buffer, &start, &end);
-	gchar *szText = gtk_text_buffer_get_text(buffer, &start, &end, FALSE);
+	//only the visible range (+ margin) is tagged; tokenizing a
+	//large script node whole on every edit made typing lag
+	GtkTextIter procStart, procEnd;
+	GetVisibleRange(g_pTextView, &procStart, &procEnd);
+	//tokenize from up to 200 lines earlier for context, so a
+	//multi-line comment/string that started above the visible
+	//range is still coloured correctly inside it. Tags are only
+	//applied within the processed range (clipped at its start).
+	GtkTextIter ctxStart = procStart;
+	gtk_text_iter_backward_lines(&ctxStart, 200);
+	gtk_text_iter_set_line_offset(&ctxStart, 0);
+	if(gtk_text_iter_get_offset(&procStart) - gtk_text_iter_get_offset(&ctxStart) > 131072){
+		gtk_text_buffer_get_iter_at_offset(buffer, &ctxStart,
+			gtk_text_iter_get_offset(&procStart) - 131072);
+		gtk_text_iter_forward_line(&ctxStart);	//snap to line start
+		if(gtk_text_iter_get_offset(&ctxStart) > gtk_text_iter_get_offset(&procStart))
+			ctxStart = procStart;
+	}
+	int nCtxOffset = gtk_text_iter_get_offset(&ctxStart);
+	int nProcChars = gtk_text_iter_get_offset(&procStart) - nCtxOffset;
+	gchar *szText = gtk_text_buffer_get_text(buffer, &ctxStart, &procEnd, FALSE);
 	if(!szText)
 		return;
 	std::string strText(szText);
 	g_free(szText);
-	if(strText.size() > 1024 * 1024)
-		return;	//very large node: skip rather than lag the editor
+	int nProcByte = (int)(g_utf8_offset_to_pointer(strText.c_str(), nProcChars) - strText.c_str());
 
 	CreateTags(buffer);
-	ClearMarks();
+	//remove tags only from the processed range, highlighting
+	//elsewhere (from earlier scrolling) stays
+	ClearMarksRange(&procStart, &procEnd);
 	std::vector<SyntaxToken> lst = SyntaxTokenize(strText, g_nLang);
 	for(size_t i = 0; i < lst.size(); i++){
-		int nCharStart = (int)g_utf8_pointer_to_offset(strText.c_str(), strText.c_str() + lst[i].nStart);
-		int nCharEnd = (int)g_utf8_pointer_to_offset(strText.c_str(), strText.c_str() + lst[i].nEnd);
+		if(lst[i].nEnd <= nProcByte)
+			continue;	//context only, above the processed range
+		int nTokStart = lst[i].nStart < nProcByte ? nProcByte : lst[i].nStart;
+		int nCharStart = nCtxOffset + (int)g_utf8_pointer_to_offset(strText.c_str(), strText.c_str() + nTokStart);
+		int nCharEnd = nCtxOffset + (int)g_utf8_pointer_to_offset(strText.c_str(), strText.c_str() + lst[i].nEnd);
 		GtkTextIter itStart, itEnd;
 		gtk_text_buffer_get_iter_at_offset(buffer, &itStart, nCharStart);
 		gtk_text_buffer_get_iter_at_offset(buffer, &itEnd, nCharEnd);
@@ -433,12 +544,26 @@ static void OnBufferChanged(GtkTextBuffer*, gpointer)
 		ScheduleHighlight();
 }
 
+//scrolling/resizing brings new text into view: highlight it
+static void OnScrollChanged(GtkAdjustment*, gpointer)
+{
+	if(g_nLang != SYNTAX_NONE)
+		ScheduleHighlight();
+}
+
+static void OnSizeAllocate(GtkWidget*, GtkAllocation*, gpointer)
+{
+	if(g_nLang != SYNTAX_NONE)
+		ScheduleHighlight();
+}
+
 void syntax_init(GtkWidget *textview)
 {
 	g_pTextView = textview;
 	GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(textview));
 	CreateTags(buffer);
 	g_signal_connect(buffer, "changed", G_CALLBACK(OnBufferChanged), NULL);
+	ConnectVisibleHandlers(textview, OnScrollChanged, OnSizeAllocate);
 }
 
 void syntax_set_language(SyntaxLang nLang)
