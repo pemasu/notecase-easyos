@@ -28,10 +28,11 @@ Removed along the way (467 lines net):
 - Makefile autodetection for gtksourceview/gnome-vfs
 
 Features lost in the GtkSourceView removal:
-- Syntax highlighting for arbitrary languages
-- Per-node "Source Language" selection (the field is kept in the
-  document format, so old documents open unchanged)
-- View > Line numbers
+- Syntax highlighting for arbitrary languages (Bash and C are
+  covered by the light replacement below)
+- Per-node "Source Language" selection beyond None/Bash/C (the
+  field is kept in the document format, so old documents open
+  unchanged)
 
 Build fixes for current gcc/ld:
 - ExecuteFile.cpp: mutable member, missing return in operator=
@@ -67,6 +68,13 @@ Features added
   not a parser. Geany is still the better code editor.
   Highlighting covers the visible range only, so large code
   nodes stay responsive; scrolling highlights the new range.
+- Line numbers in the left margin, View > Line Numbers
+  (default off, setting stored in the INI file). Drawn into the
+  GtkTextView left border window with theme colors, right
+  aligned, margin width follows the line count (minimum four
+  digits). Only the visible lines are drawn, so large nodes
+  stay responsive; a wrapped paragraph is numbered on its
+  first display row only.
 - Script import: File > Import recognises .sh/.bash and .c/.h
   files and sets the language automatically. Extensionless scripts
   (the EasyOS style) are recognised by their shebang line
@@ -80,4 +88,5 @@ undo/redo.
 Tested on EasyOS Excalibur: compiles with make -j$(nproc), open,
 create node, paste text, save and reopen, attachments, hyperlinks,
 Markdown/OPML export and import, Finnish spellcheck, picture
-scaling, Bash/C highlighting and script import all work.
+scaling, Bash/C highlighting, script import and line
+numbers all work.
