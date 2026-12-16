@@ -1,6 +1,53 @@
 NoteCase 1.9.8 - changelog
 ===========================
 
+16.12.2026 Line numbers in the left margin
+------------------------------------------
+View > Line Numbers is back (default off, stored in the INI
+file as Display/LineNumbers). The numbers are drawn into the
+GtkTextView left border window, the same place GtkSourceView
+used for its gutter, in an expose-event handler connected
+after the default handler. Only lines intersecting the
+visible rectangle and the exposed area are drawn
+(get_line_at_y/get_line_yrange, paragraph by paragraph), so
+redraw cost does not depend on node size: typing, scrolling
+and resizing in a several-thousand-line node only paint the
+numbers on screen. A wrapped paragraph gets its number on
+the first display row only. Scrolling, resizing, wrap-mode
+and style changes and buffer edits invalidate just the
+margin window. Margin width follows the digits of the last
+line (minimum four digits, measured with the editor font),
+so the text does not jump around in small nodes; switching
+the option off removes the border window and the text moves
+back. Colors come from the widget style (background, a
+separator line, number color softened from the text color
+towards the background), so themes and custom text/background
+colors apply. An empty non-editable buffer (no node selected)
+shows no lone "1" next to the gray info overlay.
+
+- src/LineNumbers.cpp/.h (new): margin drawing and state,
+  BSD header like the rest of the project.
+- src/MainWnd.cpp: View > Line Numbers check item after
+  Spellcheck, linenumbers_init, INI restore.
+- src/callbacks.cpp/.h: on_line_numbers_activate /
+  set_line_numbers_activated, INI Display/LineNumbers.
+- Makefile: LineNumbers.o.
+
+Testing: no GTK2 dev in the test environment, syntax-checked
+with stub GTK headers (g++ -Wall -Wextra, no warnings).
+Harness with the real LineNumbers.cpp and stub GTK functions,
+5000-line node, wrapped paragraph at line 2503: enabling sets
+a 36 px margin (four digits), a full expose draws exactly the
+10 visible numbers right aligned with 11 line-range calls, a
+one-row partial expose draws one number with 2 calls, the
+text window is untouched, scrolling to line 2500 redraws from
+2501 with the wrapped paragraph numbered once, crossing to
+10000 lines widens the margin to 43 px and back, empty
+non-editable buffer draws no number, switching off restores
+border width 0 and on again 36 px. First real build on
+Petri's machine: make -j$(nproc), then View > Line Numbers
+in a large script node, typing and scrolling.
+
 16.12.2026 Spellcheck loads enchant with dlopen
 ------------------------------------------------
 Spellchecking no longer links against libenchant-2. The library
