@@ -44,10 +44,16 @@ Features added
 - Markdown export and import. Headings become nodes, node text
   follows. Round-trip preserves tree depth beyond 6 levels.
 - OPML 2.0 export and import, outline nesting with _note text.
-- Spellchecking via enchant (optional at build time; without
-  enchant the build still succeeds and the menu item is absent).
-  Misspelled words get a red wavy underline, right-click offers
-  up to 8 suggestions. Language from locale; Finnish works with
+- Spellchecking via enchant, loaded with dlopen at run time:
+  no enchant headers or library are needed to build or to start
+  NoteCase, and there is no hard dependency. View > Spellcheck
+  activates as soon as libenchant-2 and a dictionary are
+  installed; without them the menu item stays but enabling it
+  shows a message and unchecks itself. Misspelled words get a
+  red wavy underline, right-click offers up to 8 suggestions.
+  Only the visible text range is checked (scrolling checks the
+  new range), and code nodes (Bash/C) are not spellchecked.
+  Language from locale; Finnish works with
   libenchant-2-voikko + voikko-fi (Debian has no hunspell-fi).
 - Embedded pictures scale to the text view width, display only.
   The original picture in the document is untouched, saving and
@@ -59,6 +65,8 @@ Features added
   language: None / Bash / C. This is a reduced replacement for the
   lost GtkSourceView highlighting: two languages, simple tokenizer,
   not a parser. Geany is still the better code editor.
+  Highlighting covers the visible range only, so large code
+  nodes stay responsive; scrolling highlights the new range.
 - Script import: File > Import recognises .sh/.bash and .c/.h
   files and sets the language automatically. Extensionless scripts
   (the EasyOS style) are recognised by their shebang line
