@@ -38,6 +38,7 @@
 #include "lib/NoteDocument.h"
 #include "SpellCheck.h"
 #include "SyntaxHighlight.h"
+#include "LineNumbers.h"
 #include "lib/DocumentIterator.h"
 #include "lib/FilePath.h"
 #include "lib/TextSearch.h"
@@ -2770,6 +2771,21 @@ void on_spellcheck_activate (GtkMenuItem *menuitem, gpointer user_data)
 	if(!bActive)
 		spellcheck_set_enabled(false);
 	g_objIni.SetValue("Display", "SpellCheck", bActive ? 1 : 0);
+	restart_enc_unload_timer();
+}
+
+void set_line_numbers_activated(bool bActivate)
+{
+	GtkWidget *lines1 = lookup_widget(window1, "linenumbers1");
+	if(lines1 && gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(lines1)) != (bActivate ? TRUE : FALSE))
+		gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(lines1), bActivate ? TRUE : FALSE);
+}
+
+void on_line_numbers_activate (GtkMenuItem *menuitem, gpointer user_data)
+{
+	bool bActive = gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(menuitem));
+	linenumbers_set_enabled(bActive);
+	g_objIni.SetValue("Display", "LineNumbers", bActive ? 1 : 0);
 	restart_enc_unload_timer();
 }
 
