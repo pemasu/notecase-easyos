@@ -81,10 +81,8 @@ bool get_node_title_set();
 void set_wrap_activated(bool bActivate);
 void refresh_wrap_menu(bool bActivate);
 void on_wrap_activate (GtkMenuItem *menuitem, gpointer user_data);
-#ifdef HAVE_ENCHANT
 void on_spellcheck_activate (GtkMenuItem *menuitem, gpointer user_data);
 void set_spellcheck_activated(bool bActivate);
-#endif
 
 void set_show_toolbar(bool bShow);
 bool get_show_toolbar();
