@@ -265,13 +265,9 @@ GUIPATH=./src
 
 LIBS=gtk+-2.0 glib-2.0 gthread-2.0 x11
 
-#optional spellchecking via enchant (compiled out if not found)
-HAVE_ENCHANT=$(shell pkg-config --exists enchant-2 2>/dev/null && echo 1)
-ifneq ($(HAVE_ENCHANT),)
- LIBS += enchant-2
- CFLAGS += -DHAVE_ENCHANT
- FLAGS += -DHAVE_ENCHANT
-endif
+#spellchecking loads libenchant-2 with dlopen at run time:
+#no enchant headers or library needed to build or to start,
+#spellcheck activates when libenchant-2 is installed
 
 ifeq ($(NOKIA_MAEMO_BUILD),1)
  LIBS += hildon-libs hildon-fm libosso 
