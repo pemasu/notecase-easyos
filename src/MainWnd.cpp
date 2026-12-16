@@ -22,6 +22,7 @@
 #include "lib/IniFile.h"
 #include "SpellCheck.h"
 #include "SyntaxHighlight.h"
+#include "LineNumbers.h"
 #include "lib/FilePath.h"
 #include "PortableTrayIcon.h"
 #include "PasswordDialog.h"
@@ -293,6 +294,12 @@ void MainWindow::OnCreate()
 	g_objIni.GetValue("Display", "SpellCheck", bSpellCheck);
 	if(bSpellCheck)
 		set_spellcheck_activated(true);
+
+	//restore line numbers option (default off)
+	bool bLineNumbers = false;
+	g_objIni.GetValue("Display", "LineNumbers", bLineNumbers);
+	if(bLineNumbers)
+		set_line_numbers_activated(true);
 
 	//restore tree wrapping option
 	g_objIni.GetValue("Display", "WrapTree", g_bWrapTree);
@@ -698,6 +705,7 @@ GtkWidget* MainWindow::create_main_win ()
 	g_signal_connect(G_OBJECT(textview1), "populate-popup", G_CALLBACK(on_textview_populate_popup), NULL);
 	spellcheck_init(textview1);
 	syntax_init(textview1);
+	linenumbers_init(textview1);
 
 #ifdef _NOKIA_MAEMO
 	//first one is required for maemo
@@ -1123,6 +1131,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GtkWidget *menufull1;
 	GtkWidget *wrap1;
 	GtkWidget *spellcheck1;
+	GtkWidget *linenumbers1;
 	GtkWidget *options1;
 	GtkWidget *shortcuts1;
 	GtkWidget *undo1;
@@ -1616,6 +1625,11 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	gtk_widget_show (spellcheck1);
 	gtk_container_add (GTK_CONTAINER (menu3), spellcheck1);
 
+	linenumbers1 = gtk_check_menu_item_new_with_mnemonic (_("_Line Numbers"));
+	gtk_check_menu_item_set_show_toggle(GTK_CHECK_MENU_ITEM(linenumbers1), TRUE);
+	gtk_widget_show (linenumbers1);
+	gtk_container_add (GTK_CONTAINER (menu3), linenumbers1);
+
 	textonly1 = gtk_menu_item_new_with_mnemonic (_("Change View _Mode"));
 	gtk_widget_show (textonly1);
 	gtk_container_add (GTK_CONTAINER (menu3), textonly1);
@@ -1995,6 +2009,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	g_signal_connect (GTK_OBJECT (replace1),"activate", G_CALLBACK(on_find_replace_activate), NULL);
 	g_signal_connect (GTK_OBJECT (wrap1),	"activate", G_CALLBACK(on_wrap_activate), NULL);
 	g_signal_connect (GTK_OBJECT (spellcheck1), "activate", G_CALLBACK(on_spellcheck_activate), NULL);
+	g_signal_connect (GTK_OBJECT (linenumbers1), "activate", G_CALLBACK(on_line_numbers_activate), NULL);
 	g_signal_connect (GTK_OBJECT (title1),	"activate", G_CALLBACK(on_show_node_titlebar_activate), NULL);
 	g_signal_connect (GTK_OBJECT (statbar1),"activate", G_CALLBACK(on_show_status_bar_activate), NULL);
 	g_signal_connect (GTK_OBJECT (menutool1),"activate", G_CALLBACK(on_show_toolbar_activate), NULL);
@@ -2020,6 +2035,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GLADE_HOOKUP_OBJECT (window1, open1, "open1");
 	GLADE_HOOKUP_OBJECT (window1, wrap1, "wrap1");
 	GLADE_HOOKUP_OBJECT (window1, spellcheck1, "spellcheck1");
+	GLADE_HOOKUP_OBJECT (window1, linenumbers1, "linenumbers1");
 	GLADE_HOOKUP_OBJECT (window1, title1, "title1");
 	GLADE_HOOKUP_OBJECT (window1, menutool1, "menutool1");
 	GLADE_HOOKUP_OBJECT (window1, find1, "find1");
