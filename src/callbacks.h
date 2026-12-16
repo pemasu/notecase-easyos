@@ -83,6 +83,8 @@ void refresh_wrap_menu(bool bActivate);
 void on_wrap_activate (GtkMenuItem *menuitem, gpointer user_data);
 void on_spellcheck_activate (GtkMenuItem *menuitem, gpointer user_data);
 void set_spellcheck_activated(bool bActivate);
+void on_line_numbers_activate (GtkMenuItem *menuitem, gpointer user_data);
+void set_line_numbers_activated(bool bActivate);
 
 void set_show_toolbar(bool bShow);
 bool get_show_toolbar();
