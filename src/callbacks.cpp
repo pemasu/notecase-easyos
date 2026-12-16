@@ -1289,8 +1289,12 @@ void RefreshTextFormat(NoteNode &node, bool bAddPictures, int nFrom, int nTo)
 	}
 
 	//syntax highlighting for Bash/C code notes (display only);
-	//remove_all_tags above also removed the syntax tags
-	syntax_set_language(SyntaxLangFromName(node.GetSourceLanguage()));
+	//remove_all_tags above also removed the syntax tags.
+	//Code notes are not spellchecked (script words are not
+	//natural language); plain notes are rechecked.
+	SyntaxLang nLang = SyntaxLangFromName(node.GetSourceLanguage());
+	syntax_set_language(nLang);
+	spellcheck_set_code_node(nLang != SYNTAX_NONE);
 }
 
 bool save_file(const char *filename, bool bRememberPath, bool bAutosave, const char *szPassword)
@@ -2748,7 +2752,6 @@ void on_wrap_activate (GtkMenuItem *menuitem, gpointer user_data)
 	restart_enc_unload_timer();
 }
 
-#ifdef HAVE_ENCHANT
 void set_spellcheck_activated(bool bActivate)
 {
 	GtkWidget *spell1 = lookup_widget(window1, "spellcheck1");
@@ -2769,7 +2772,6 @@ void on_spellcheck_activate (GtkMenuItem *menuitem, gpointer user_data)
 	g_objIni.SetValue("Display", "SpellCheck", bActive ? 1 : 0);
 	restart_enc_unload_timer();
 }
-#endif
 
 void on_show_node_titlebar_activate	(GtkMenuItem *menuitem, gpointer user_data)
 {
@@ -3967,8 +3969,11 @@ void on_menu_node_properties (GtkMenuItem *menuitem, gpointer user_data)
 				node.SetSourceLanguage(dlg.m_strSourceLanguage.c_str());
 				g_doc.SetModified(true);
 				RefreshMainTitle();
-				if(nIdx == g_doc.m_nActiveNodeIdx)
-					syntax_set_language(SyntaxLangFromName(node.GetSourceLanguage()));
+				if(nIdx == g_doc.m_nActiveNodeIdx){
+					SyntaxLang nLang = SyntaxLangFromName(node.GetSourceLanguage());
+					syntax_set_language(nLang);
+					spellcheck_set_code_node(nLang != SYNTAX_NONE);
+				}
 			}
 
 			//set/refresh gui for the "finished" state
@@ -5256,10 +5261,8 @@ void on_textview_populate_popup(GtkWidget *widget, GtkMenu *menu, void *user_dat
 			g_signal_connect (GTK_OBJECT (pix1), "activate", G_CALLBACK(on_save_picture_activate), (gpointer)nPicIdx);
 		}
 
-#ifdef HAVE_ENCHANT
 		if(!g_doc.IsReadOnly())
 			spellcheck_populate_popup(widget, menu, nPosOffset);
-#endif
 		if(!g_doc.IsReadOnly())
 		{
 			//get selected text
