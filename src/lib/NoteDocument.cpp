@@ -158,8 +158,9 @@ int NoteDocument::GetFormatFromFileName(const char *szPath)
 		0 == strcasecmp(szExt, ".sh") ||
 		0 == strcasecmp(szExt, ".bash") ||
 		0 == strcasecmp(szExt, ".c") ||
-		0 == strcasecmp(szExt, ".h"))
-		return FORMAT_TXT;	//plain text, shell or C source
+		0 == strcasecmp(szExt, ".h") ||
+		0 == strcasecmp(szExt, ".py"))
+		return FORMAT_TXT;	//plain text, shell, C or Python source
 	else if(0 == strcasecmp(szExt, ".MM"))
 		return FORMAT_MMLX;
 	else if(0 == strcasecmp(szExt, ".md") ||
@@ -192,9 +193,9 @@ int NoteDocument::Load(const char *szPath, const char *szPassword, int nFormat)
 	//TOFIX special factory fn.
 	if(FORMAT_NONE == nFormat)
 		nFormat = GetFormatFromFileName(szPath);
-	//extensionless shell script (common in EasyOS): a shell
+	//extensionless script (common in EasyOS): a shell or Python
 	//shebang on the first line is enough, do not ask the user
-	if(nFormat <= 0 && TxtHasShellShebang(szPath))
+	if(nFormat <= 0 && TxtHasScriptShebang(szPath))
 		nFormat = FORMAT_TXT;
 	if(nFormat <= 0 && NULL == m_pfnFmtCallback)
 		return DOC_LOAD_UNKNOWN_FORMAT;

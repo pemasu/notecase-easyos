@@ -360,12 +360,14 @@ static void CreateTags(GtkTextBuffer *buffer)
 	//created once at startup, before hyperlink/user formatting tags,
 	//so those later tags win on foreground conflicts. No underline
 	//or background is set, so the spellcheck underline is unaffected.
+	//colour only: bold/italic change text metrics, rewrap long
+	//script lines and can feed layout/scroll invalidation
 	gtk_text_buffer_create_tag(buffer, g_lstTagNames[SYN_KEYWORD],
-		"foreground", "#0000cc", "weight", PANGO_WEIGHT_BOLD, NULL);
+		"foreground", "#0000cc", NULL);
 	gtk_text_buffer_create_tag(buffer, g_lstTagNames[SYN_STRING],
 		"foreground", "#a31515", NULL);
 	gtk_text_buffer_create_tag(buffer, g_lstTagNames[SYN_COMMENT],
-		"foreground", "#008000", "style", PANGO_STYLE_ITALIC, NULL);
+		"foreground", "#008000", NULL);
 	gtk_text_buffer_create_tag(buffer, g_lstTagNames[SYN_NUMBER],
 		"foreground", "#b85c00", NULL);
 	gtk_text_buffer_create_tag(buffer, g_lstTagNames[SYN_PREPROC],
@@ -397,15 +399,26 @@ static void ApplyHighlight()
 		return;
 	std::string strText(szText);
 	g_free(szText);
-	if(strText.size() > 1024 * 1024)
+	if(strText.size() > 512 * 1024)
 		return;	//very large node: skip rather than lag the editor
 
 	CreateTags(buffer);
 	ClearMarks();
 	std::vector<SyntaxToken> lst = SyntaxTokenize(strText, g_nLang);
+	//tokens are in increasing byte order: convert byte offsets to
+	//char offsets incrementally. Converting each token from the
+	//start of the string is quadratic and froze large script
+	//nodes (65 kB net-setup.sh) on import/node switch.
+	int nLastByte = 0;
+	int nLastChar = 0;
 	for(size_t i = 0; i < lst.size(); i++){
-		int nCharStart = (int)g_utf8_pointer_to_offset(strText.c_str(), strText.c_str() + lst[i].nStart);
-		int nCharEnd = (int)g_utf8_pointer_to_offset(strText.c_str(), strText.c_str() + lst[i].nEnd);
+		if(lst[i].nStart < nLastByte){ nLastByte = 0; nLastChar = 0; }
+		int nCharStart = nLastChar + (int)g_utf8_pointer_to_offset(
+			strText.c_str() + nLastByte, strText.c_str() + lst[i].nStart);
+		int nCharEnd = nCharStart + (int)g_utf8_pointer_to_offset(
+			strText.c_str() + lst[i].nStart, strText.c_str() + lst[i].nEnd);
+		nLastByte = lst[i].nEnd;
+		nLastChar = nCharEnd;
 		GtkTextIter itStart, itEnd;
 		gtk_text_buffer_get_iter_at_offset(buffer, &itStart, nCharStart);
 		gtk_text_buffer_get_iter_at_offset(buffer, &itEnd, nCharEnd);
@@ -420,11 +433,11 @@ static gboolean HighlightIdle(gpointer)
 	return FALSE;
 }
 
-static void ScheduleHighlight()
+static void ScheduleHighlight(int nDelayMs = 400)
 {
 	if(g_nTimer)
 		g_source_remove(g_nTimer);
-	g_nTimer = g_timeout_add(400, HighlightIdle, NULL);	//debounce, like spellcheck
+	g_nTimer = g_timeout_add(nDelayMs, HighlightIdle, NULL);
 }
 
 static void OnBufferChanged(GtkTextBuffer*, gpointer)
@@ -448,7 +461,10 @@ void syntax_set_language(SyntaxLang nLang)
 	if(g_nLang == SYNTAX_NONE)
 		ClearMarks();
 	else
-		ApplyHighlight();
+		//never synchronously inside node switch / RefreshTextFormat:
+		//let the window paint first, then colour in idle. Repeated
+		//calls (paste/format refresh) coalesce into one pass.
+		ScheduleHighlight(50);
 }
 
 SyntaxLang syntax_get_language()

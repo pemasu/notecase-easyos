@@ -9,6 +9,12 @@
 #include "FileDialog.h"
 #include "../config.h"
 #include <string>
+#include <map>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <gdk/gdkkeysyms.h>
 #include "../support.h"
 #include "../lib/debug.h"
@@ -187,8 +193,127 @@ FileDialog::~FileDialog()
 #endif
 }
 
-void FileDialog::AddFilter(const char *szText, const char *szPtrn)
+// True if the base name has no extension: "vattery-alert",
+// ".bashrc" (leading dot is the hidden marker, not an
+// extension) and "script." count, "notes.txt" and
+// ".hidden.sh" do not.
+static bool FilterNameIsExtensionless(const char *szName)
 {
+	if(NULL == szName || '\0' == szName[0])
+		return false;
+
+	const char *szBase = strrchr(szName, '/');
+	szBase = (NULL != szBase) ? szBase + 1 : szName;
+
+	//skip leading dots (hidden marker); "." and ".." are
+	//directories, handled by the caller
+	while('.' == szBase[0])
+		szBase++;
+	if('\0' == szBase[0])
+		return false;
+
+	const char *szDot = strrchr(szBase, '.');
+	return (NULL == szDot || '\0' == szDot[1]);
+}
+
+// Extensionless binaries are common (for example in
+// /usr/bin), so the name alone is not enough: only show
+// an extensionless file when its beginning looks like
+// text. A shebang always counts; otherwise there must
+// be no NUL byte in the first 1024 bytes. Only regular
+// files are opened, so FIFOs and devices cannot block
+// the dialog, and any read error hides the file.
+//
+// The chooser evaluates the filter for every file in the
+// folder, repeatedly (listing, sorting, refresh), so the
+// result is cached by path + mtime + size: without the
+// cache, opening Import in a folder full of extensionless
+// files (the home folder on a fresh install, /usr/bin)
+// stat()s, opens and reads every one of them on every
+// evaluation and the dialog looks frozen. The open is
+// non-blocking and the file type is rechecked with fstat,
+// so a symlink swapped for a FIFO between the stat and
+// the open cannot block either.
+struct FilterCacheEntry {
+	time_t nMtime;
+	off_t nSize;
+	bool bShow;
+};
+static std::map<std::string, FilterCacheEntry> g_filterCache;
+
+static bool FilterExtensionlessFileIsText(const char *szFile,
+	const struct stat &st)
+{
+	std::map<std::string, FilterCacheEntry>::iterator it =
+		g_filterCache.find(szFile);
+	if(it != g_filterCache.end() &&
+	   it->second.nMtime == st.st_mtime &&
+	   it->second.nSize == st.st_size)
+		return it->second.bShow;
+
+	bool bShow = false;
+	int nFd = open(szFile, O_RDONLY | O_NONBLOCK);
+	if(nFd >= 0){
+		struct stat stFd;
+		if(0 == fstat(nFd, &stFd) && S_ISREG(stFd.st_mode)){
+			unsigned char szBuf[1024];
+			ssize_t nRead = read(nFd, szBuf, sizeof(szBuf));
+			if(nRead >= 0){
+				if(nRead >= 2 && '#' == szBuf[0] && '!' == szBuf[1])
+					bShow = true;
+				else
+					bShow = (NULL == memchr(szBuf, '\0', (size_t)nRead));
+			}
+		}
+		close(nFd);
+	}
+
+	if(g_filterCache.size() > 8192)
+		g_filterCache.clear();	//bound the cache, paths change
+	FilterCacheEntry entry;
+	entry.nMtime = st.st_mtime;
+	entry.nSize = st.st_size;
+	entry.bShow = bShow;
+	g_filterCache[szFile] = entry;
+	return bShow;
+}
+
+// Custom GtkFileFilter rule: show extensionless text
+// files (scripts in the EasyOS style) and always show
+// folders so navigation keeps working. Extensionless
+// binaries are hidden by the content check above.
+// Supported extensions are matched by the filter's
+// patterns; GtkFileFilter rules are ORed, so this only
+// adds the extensionless text files. Hidden files still
+// follow the chooser's show-hidden setting, as before.
+static gboolean FilterExtensionlessFunc(const GtkFileFilterInfo *pInfo, gpointer)
+{
+	if(NULL == pInfo->filename)
+		return FALSE;	//content check needs a real path
+
+	if(pInfo->mime_type &&
+	   0 == strcmp(pInfo->mime_type, "inode/directory"))
+		return TRUE;	//folders always, for navigation
+	//named extensions are handled by the patterns: do not
+	//stat() every file in the folder on every evaluation
+	//(listing, sorting, refresh), only extensionless ones
+	if(!FilterNameIsExtensionless(pInfo->filename))
+		return FALSE;
+	struct stat st;
+	if(0 != stat(pInfo->filename, &st))
+		return FALSE;
+	if(S_ISDIR(st.st_mode))
+		return TRUE;	//folders always, for navigation
+	if(!S_ISREG(st.st_mode))
+		return FALSE;	//FIFO/device/socket: never open
+
+	return FilterExtensionlessFileIsText(pInfo->filename, st) ?
+		TRUE : FALSE;
+}
+
+void FileDialog::AddFilter(const char *szText, const char *szPtrn, bool bIncludeExtensionless)
+{
+	(void)bIncludeExtensionless; //only used in the chooser branch below
 	//add filters
 #ifdef _OLD_DIALOG
 #else
@@ -217,6 +342,11 @@ void FileDialog::AddFilter(const char *szText, const char *szPtrn)
 		gtk_file_filter_add_pattern(filter, strMulti.c_str());
 
 	
+	if(bIncludeExtensionless)
+		gtk_file_filter_add_custom(filter,
+			(GtkFileFilterFlags)(GTK_FILE_FILTER_FILENAME|GTK_FILE_FILTER_DISPLAY_NAME|GTK_FILE_FILTER_MIME_TYPE),
+			FilterExtensionlessFunc, NULL, NULL);
+
 	gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(m_pDialog), filter);
  #endif
 #endif

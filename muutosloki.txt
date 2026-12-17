@@ -1,5 +1,186 @@
 NoteCase 2.0-easyos - muutosloki
-===========================
+==========================
+
+17.12.2026 Ison skriptisolmun jumitus (net-setup.sh 65 kt)
+----------------------------------------------------------
+Import /usr/local/bin/net-setup.sh (symlink tiedostoon
+/usr/local/network-wizard/net-setup.sh) jumitti NoteCasen.
+Symlink itsessaan ei ollut vika: fopen seuraa linkkia ja
+tiedosto luetaan oikein. Syy oli ison Bash-solmun
+suorituskyky: varitys muunsi jokaisen tokenin tavuoffsetin
+merkki-offsetiksi skannaamalla tekstin alusta (nelioellinen),
+ja spellcheck tarkisti koko skriptisolmun samalla tavalla.
+
+Korjaukset:
+- Varityksen ja spellcheckin tavu->merkki-muunnos on nyt
+  inkrementaalinen (tokenit/sanat jarjestyksessa).
+- Varitys ajetaan idle-ajastimella, ei synkronisesti
+  solmun vaihdossa/RefreshTextFormatissa; toistuvat kutsut
+  yhdistyvat yhdeksi kierrokseksi. Tagit ovat vain vareja
+  (ei bold/italic), joten ne eivat muuta rivien metriikkaa
+  eika rivitysta. Kokokatto 512 kt.
+- Spellcheck vaihe 3: koodisolmuja (Source language
+  bash/c/python) ei spellcheckata lainkaan, eika
+  kontekstivalikon ehdotuksia nayteta niissa. Tekstisolmu
+  tarkistetaan taas kun siihen palataan. Kokokatto 256 kt.
+- clear_formatting-ajastin yhdistetaan: yksi odottava
+  ajastin, ei yksi jokaista lisattya merkkia kohti.
+(src/SyntaxHighlight.cpp, src/SpellCheck.cpp/.h,
+src/callbacks.cpp)
+
+Testaus: harness 69 kt:n Bash-skriptilla symlinkin kautta
+(aeaeoe-kommentteja mukana): symlink luki 68 991 tavua,
+lang=bash, 7 814 tokenia, tokenisointi 1,1 ms,
+inkrementaalinen offset-muunnos 0,2 ms kun vanha
+nelioellinen muunnos kesti 2 783 ms samalla tekstilla;
+offsetit tasmaavat vanhaan laskentaan. SpellSplitWords
+7 260 sanaa 1,4 ms. SyntaxHighlight.cpp ja
+SpellCheck.cpp syntax-tarkistettu stub-GTK:lla myos
+HAVE_ENCHANT-tilassa. Ei kaannetty tassa ymparistossa
+(ei GTK2-/enchant-devia); Petrin devx-kaannos ja
+main-ajo ovat varsinainen testi.
+
+17.12.2026 Spellcheckin kieli: Auto ja kielivalikko
+----------------------------------------------------
+Vaihe 1, kieliresolveri: Auto lukee kielen jarjestyksessa
+LC_ALL, LC_MESSAGES, LANG ja ohittaa C/POSIX-arvot, joten
+LC_ALL=C ei piilota suomenkielista LANGia. Sanakirja
+pyydetaan kieliosalla suoraan (fi_FI -> fi) ilman
+fi_FI-probausta (enchant_broker_dict_exists), joka saattoi
+pilata voikon fi-sanakirjan avauksen; tarkka tagi (esim.
+en_GB) pyydetaan vain, jos enchant listaa sen asennetuksi.
+Varoitus naytetaan vain, jos avattu sanakirja on eri
+kielta kuin haluttu: fi_FI-locale ja fi-sanakirja eivat
+enaa anna turhaa varoitusta.
+
+Vaihe 2, kielivalikko: View-valikkoon lisatty
+"Spellcheck language" -alavalikko: Auto (system) ja sen
+jalkeen asennetut sanakirjat enchantin listasta nimilla
+Finnish (fi), English (en_US) jne., myos muut kielet
+automaattisesti. Valinta tallentuu INIin
+Display/SpellCheckLang (tyhja = Auto). Vaihto avaa uuden
+sanakirjan ja tarkistaa nakyvan solmun uudelleen ilman
+uudelleenkaynnistysta, myos pois paalta vaihdettu kieli
+kayttaytyy nain seuraavassa kayttoonotossa. Jos valittua
+sanakirjaa ei enaa ole, pudotaan Autoon yhdella
+ilmoituksella. Valikko rakennetaan uudelleen avattaessa,
+koska kaynnistyslista ei aina sisalla kaikkia
+tarjoajia (voikon fi on puuttunut siita). Ilmoitukset
+naytetaan idle-callbackista, ei modaalina valikon
+aktivoinnin tai kaynnistyksen aikana.
+Ei solmukohtaista kielta eika koodisolmujen ohitusta
+(vaihe 3 erikseen, jos siihen ryhdytaan).
+(src/SpellCheck.cpp/.h, src/callbacks.cpp/.h,
+src/MainWnd.cpp)
+
+Testaus: harness feikki-enchantilla (myrkyttava
+fi_FI-probaus) ja stub-GTK:lla oikeasta koodista,
+29 tarkistusta lapi: Auto suomeksi ilman varoitusta
+myos LC_ALL=C, vaihto Englishiin ja takaisin Suomi/Auto,
+German, puuttuva valinta -> Auto yhdella ilmoituksella,
+fi_FI-kanonisointi, vanhentunut INI-valinta,
+LC_MESSAGES en_GB, ei sanakirjoja. Valikkokoodi
+syntax-tarkistettu stubilla. Ei kaannetty tassa
+ymparistossa (ei GTK2-/enchant-devia).
+
+17.12.2026 Import-suodatin nayttaa paatteettomat skriptit
+----------------------------------------------------------
+File > Import ei nayttanyt oletussuodattimella
+("All supported formats") Bash-skripteja ilman
+.sh-paatetta, vaikka shebang tunnistettiin tuonnissa.
+Nyt oletus- ja "Shell/C/Python source" -suodattimet
+nayttavat myos paatteettomat tiedostot sisaltotarkistuksella:
+shebang (sh/bash/python) tai teksti nakyy, binaarit
+(NUL-tavu ensimmaisissa 1024 tavussa) pysyvat piilossa.
+Kansiot nakyvat aina, tuetut paatteet kuvioilla kuten
+ennen. Tulos valimuistitetaan polku+mtime+koko-avaimella,
+avaus on ei-blokkaava ja tyyppi tarkistetaan fstatilla,
+joten FIFO tai sen symlink ei jumita dialogia.
+(src/gui/FileDialog.cpp/.h, src/callbacks.cpp)
+
+Testaus: harness oikeasta koodista irrotettuna oikeilla
+tiedostoilla, 11 tarkistusta lapi (paatteeton sh- ja
+python-shebang, pelkka teksti, binaari piilossa, .sh
+kuvioille, .bashrc, kansio, FIFO ja FIFO-symlink
+piilossa, skripti-symlink, puuttuva tiedosto) seka
+20 000 valimuistiarviointia 0,046 s. Ei kaannetty tassa
+ymparistossa (ei GTK2-devia).
+
+17.12.2026 Word count -kaatuminen ja DnD-liite korjattu
+--------------------------------------------------------
+Calculate Word Count kaatoi NoteCasen: alkuperainen
+silmukka luki g_utf8_find_next_char()-kutsulla
+merkkijonon NUL-terminaattorin yli, koska nykyinen
+glib palauttaa osoittimen terminaattorin ohi.
+Laskenta pysahtyy nyt terminaattoriin, kelvoton
+UTF-8 kasitellaan erotinmerkkeina ja CRLF yhtena
+rivinvaihtona. (src/callbacks.cpp calc_word_count)
+
+Tekstitiedoston raahaaminen liitteeksi ei toiminut:
+vahvistus kysyttiin, mutta tiedostoa ei liitetty.
+Syy: uri-list parsittiin poistamalla kiintea
+"file://" -etuliite, jolloin ROX-Filerin lahettama
+file://hostname/polku jatti hostnameen polkuun
+eika tiedostoa loytynyt. Parsinta on nyt yhteinen
+ParseUriListFiles-apuri (g_filename_from_uri),
+joka kasittelee file:///polku- ja
+file://hostname/polku-muodot, prosentti-escapet,
+CRLF/LF-rivit, kommentti- ja tyhjat rivit seka
+puuttuvan viimeisen rivinvaihdon; data rajataan
+selection_data->length-arvolla. Kaytossa molemmissa
+DnD-kasittelijoissa (tekstikentta ja liitedialogi).
+Tekstikentan kasittelijaan myos sama poistokorjaus
+kuin liitedialogissa: MOVE-poisto ja onnistuminen
+vasta Yes-vastauksen ja onnistuneen liittamisen
+jalkeen. (src/lib/FilePath.cpp/.h, src/callbacks.cpp,
+src/FileAttachmentDlg.cpp)
+
+Testaus: harness oikeasta koodista, 21 tarkistusta
+lapi (word count tyhja/yksi sana/aeaeoe/rivit/
+kelvoton UTF-8/200 000 sanaa; uri-list ROX-hostname,
+localhost, ei viimeista rivinvaihtoa, kaksi
+tiedostoa, pelkka polku, kommentit, http ohitetaan).
+FilePath.cpp syntax-tarkistettu glib-otsikoilla.
+Ei kaannetty tassa ymparistossa (ei GTK2-devia).
+
+17.12.2026 Python-skriptien tunnistus ja Open in Geany
+-------------------------------------------------------
+Import tunnistaa Python-skriptit samalla tavalla kuin
+Bash/C: .py-paate tai python-shebang ensimmaisella
+rivilla (#!/usr/bin/python, python3, env python3,
+myos paatteettomissa tiedostoissa) asettaa solmun
+Source language -kenttaan "python". Node Propertiesin
+Source language -listassa on nyt None / Bash / C /
+Python. Open in Geany avaa Python-solmun node.py-
+tiedostona, joten Geanyn Python-varitys toimii.
+NoteCaseen ei lisatty Python-varitysta; Geany hoitaa
+sen. Import-suodattimiin lisatty *.py.
+(src/lib/FormatIOTxt.cpp/.h, src/lib/NoteDocument.cpp,
+src/NodePropertiesDlg.cpp/.h, src/callbacks.cpp)
+
+Testaus: tunnistuslogiikka harnessilla oikeasta
+lahdekoodista, 17 tarkistusta lapi (.py, shebang-muodot
+python/python3/env/-S/versionumero, bash ennallaan,
+perl ja pythonista eivat aseta kielta). Ei kaannetty
+tassa ymparistossa (ei GTK2-dev-kirjastoja).
+
+17.12.2026 Open in Geany
+------------------------
+Edit-valikkoon lisatty "Open in Geany": nykyisen solmun
+teksti kirjoitetaan valiaikaistiedostoon (bash/sh/shell ->
+node.sh, c -> node.c, muu -> node.txt) ja avataan
+Geanyssa luettavaksi. Muutoksia ei tuoda automaattisesti
+takaisin; ne kopioidaan kasin Select All + paste.
+Jos Geanya ei loydy PATHista, naytetaan ilmoitus.
+(src/MainWnd.cpp, src/callbacks.cpp)
+
+17.12.2026 Liitteen drag-and-drop ei poista alkuperaisia peruutettaessa
+------------------------------------------------------------------------
+MOVE-pudotuksessa alkuperaiset tiedostot pyydetaan poistamaan
+vain, jos kayttaja hyvaksyy liittamisen ja kaikki tiedostot
+lisataan onnistuneesti. "No", peruutus tai avausvirhe ei
+poista alkuperaisia eika raportoi onnistumista lahteeelle.
+(src/FileAttachmentDlg.cpp)
 
 17.12.2026 Versio nimetty 2.0-easyos
 ------------------------------------

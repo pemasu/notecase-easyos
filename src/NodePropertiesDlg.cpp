@@ -113,16 +113,20 @@ void NodePropertiesDlg::Create()
 	FormatTime(m_nModified, strTxt);
 	gtk_label_set_text(GTK_LABEL(label_modified), strTxt.c_str());
 
-	//fill source language combo (syntax highlighting: none/bash/c)
+	//fill source language combo (none/bash/c/python; Python is
+	//not highlighted in NoteCase, Geany does that on Open in Geany)
 	GtkWidget *cbo_lang = lookup_widget(m_pDialog, "combobox_language");
 	gtk_combo_box_append_text(GTK_COMBO_BOX(cbo_lang), _("None"));
 	gtk_combo_box_append_text(GTK_COMBO_BOX(cbo_lang), "Bash");
 	gtk_combo_box_append_text(GTK_COMBO_BOX(cbo_lang), "C");
+	gtk_combo_box_append_text(GTK_COMBO_BOX(cbo_lang), "Python");
 	std::string strLangSave = m_strSourceLanguage;
 	if(m_strSourceLanguage == "bash" || m_strSourceLanguage == "sh" || m_strSourceLanguage == "shell")
 		gtk_combo_box_set_active(GTK_COMBO_BOX(cbo_lang), 1);
 	else if(m_strSourceLanguage == "c")
 		gtk_combo_box_set_active(GTK_COMBO_BOX(cbo_lang), 2);
+	else if(m_strSourceLanguage == "python")
+		gtk_combo_box_set_active(GTK_COMBO_BOX(cbo_lang), 3);
 	else
 		gtk_combo_box_set_active(GTK_COMBO_BOX(cbo_lang), 0);
 	//set_active fires "changed"; restore the original value so an
@@ -765,6 +769,8 @@ void on_language_combo_selected (GtkComboBox *widget, gpointer user_data)
 		pDlg->m_strSourceLanguage = "bash";
 	else if(2 == nActive)
 		pDlg->m_strSourceLanguage = "c";
+	else if(3 == nActive)
+		pDlg->m_strSourceLanguage = "python";
 	else
 		pDlg->m_strSourceLanguage = "";
 }

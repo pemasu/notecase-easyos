@@ -231,3 +231,63 @@ std::string GetFileExt(const char *szPath)
 
 	return "";
 }
+
+std::vector<std::string> ParseUriListFiles(const char *szData, int nLength)
+{
+	std::vector<std::string> lstFiles;
+	if(NULL == szData)
+		return lstFiles;
+
+	std::string strData = (nLength >= 0) ? std::string(szData, nLength)
+	                                     : std::string(szData);
+
+	//split into lines; the last line may have no trailing newline
+	std::string::size_type nStart = 0;
+	while(nStart <= strData.size())
+	{
+		std::string::size_type nPos = strData.find('\n', nStart);
+		std::string strLine = (nPos == std::string::npos)
+			? strData.substr(nStart)
+			: strData.substr(nStart, nPos - nStart);
+		nStart = (nPos == std::string::npos) ? strData.size() + 1 : nPos + 1;
+
+		//strip CR and surrounding whitespace
+		while(!strLine.empty() && ('\r' == strLine[strLine.size()-1] ||
+		                           ' '  == strLine[strLine.size()-1] ||
+		                           '\t' == strLine[strLine.size()-1]))
+			strLine.erase(strLine.size()-1);
+		while(!strLine.empty() && (' ' == strLine[0] || '\t' == strLine[0]))
+			strLine.erase(0, 1);
+
+		//skip empty lines and uri-list comment lines
+		if(strLine.empty() || '#' == strLine[0])
+			continue;
+
+		if(0 == g_ascii_strncasecmp(strLine.c_str(), "file:", 5))
+		{
+			//file:///path and file://hostname/path (XDND sources
+			//such as ROX-Filer include the hostname; stripping a
+			//fixed "file://" prefix used to leave the hostname in
+			//the path, so the file could not be opened)
+			gchar *szFile = g_filename_from_uri(strLine.c_str(), NULL, NULL);
+			if(NULL != szFile)
+			{
+				lstFiles.push_back(szFile);
+				g_free(szFile);
+			}
+			continue;
+		}
+
+		//plain absolute path line (STRING/plain text target)
+		if('/' == strLine[0])
+			lstFiles.push_back(strLine);
+#ifdef _WIN32
+		else if(strLine.size() > 2 && ':' == strLine[1] &&
+		        ('\\' == strLine[2] || '/' == strLine[2]))
+			lstFiles.push_back(strLine);
+#endif
+		//anything else (http: etc.) is not a local file: skip
+	}
+
+	return lstFiles;
+}

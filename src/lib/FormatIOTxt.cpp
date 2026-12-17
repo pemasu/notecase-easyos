@@ -60,9 +60,21 @@ static bool TxtIsShellName(const std::string &strName)
 	       strName == "mksh" || strName == "pdksh";
 }
 
-// Language from a shell shebang on the first line, "" if none.
+// python, python2, python3, python3.11, ...
+static bool TxtIsPythonName(const std::string &strName)
+{
+	if(strName.compare(0, 6, "python") != 0)
+		return false;
+	for(size_t i=6; i<strName.size(); i++)
+		if(!((strName[i] >= '0' && strName[i] <= '9') || strName[i] == '.'))
+			return false;
+	return true;
+}
+
+// Language from a shebang on the first line, "" if none.
 // Handles #!/bin/sh, #!/bin/bash, #!/usr/bin/env bash,
-// #!/usr/bin/env -S bash -e, #!/bin/busybox sh and similar.
+// #!/usr/bin/env -S bash -e, #!/bin/busybox sh,
+// #!/usr/bin/python, #!/usr/bin/env python3 and similar.
 static std::string TxtShebangLanguage(const std::string &strContent)
 {
 	size_t nPos = 0;
@@ -141,10 +153,12 @@ static std::string TxtShebangLanguage(const std::string &strContent)
 	}
 	if(TxtIsShellName(strInterp))
 		return "bash";
+	if(TxtIsPythonName(strInterp))
+		return "python";
 	return "";
 }
 
-// "bash", "c" or "" from file name extension, else shebang.
+// "bash", "c", "python" or "" from file name extension, else shebang.
 static std::string TxtDetectLanguage(const std::string &strFile,
                                      const std::string &strContent)
 {
@@ -157,6 +171,8 @@ static std::string TxtDetectLanguage(const std::string &strFile,
 			return "bash";
 		if(strExt == ".c" || strExt == ".h")
 			return "c";
+		if(strExt == ".py")
+			return "python";
 	}
 	return TxtShebangLanguage(strContent);
 }
@@ -210,7 +226,7 @@ static std::string TxtNormalizeNewlines(const std::string &str)
 
 // === END pure detection (test harness) ===
 
-bool TxtHasShellShebang(const char *szFile)
+bool TxtHasScriptShebang(const char *szFile)
 {
 	FILE *pInFile = fopen(szFile, "rb");
 	if(NULL == pInFile)
@@ -220,7 +236,7 @@ bool TxtHasShellShebang(const char *szFile)
 	fclose(pInFile);
 	if(nRead == 0)
 		return false;
-	return TxtShebangLanguage(std::string(szBuffer, nRead)) == "bash";
+	return !TxtShebangLanguage(std::string(szBuffer, nRead)).empty();
 }
 
 int FormatIO_Txt::Load(const char *szFile, NoteDocument &doc)
@@ -249,7 +265,7 @@ int FormatIO_Txt::Load(const char *szFile, NoteDocument &doc)
 	if(strContent.find('\0') != std::string::npos)
 		return DOC_LOAD_FORMAT_ERROR;
 
-	//shell/C source by extension, or shell script by shebang
+	//shell/C/Python source by extension, or script by shebang
 	//(EasyOS scripts usually have no .sh extension)
 	std::string strLanguage = TxtDetectLanguage(szFile, strContent);
 	bool bSource = !strLanguage.empty();

@@ -289,6 +289,15 @@ void MainWindow::OnCreate()
 		set_wrap_activated(true);
 
 #ifdef HAVE_ENCHANT
+	//restore spellcheck language ("" = Auto) before enabling;
+	//a dictionary that no longer exists falls back to Auto
+	std::string strSpellLang, strSpellLangActual;
+	g_objIni.GetValue("Display", "SpellCheckLang", strSpellLang, "");
+	spellcheck_set_language(strSpellLang, strSpellLangActual);
+	if(strSpellLangActual != strSpellLang)
+		g_objIni.SetValue("Display", "SpellCheckLang",
+		                  strSpellLangActual.c_str());
+	refresh_spellcheck_language_menu();
 	//restore spellcheck option (default off)
 	bool bSpellCheck = false;
 	g_objIni.GetValue("Display", "SpellCheck", bSpellCheck);
@@ -1128,6 +1137,8 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GtkWidget *wrap1;
 #ifdef HAVE_ENCHANT
 	GtkWidget *spellcheck1;
+	GtkWidget *spelllang1;
+	GtkWidget *spelllangmenu;
 #endif
 	GtkWidget *options1;
 	GtkWidget *shortcuts1;
@@ -1158,6 +1169,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GtkWidget *picture1;
 	GtkWidget *remove_format1;
 	GtkWidget *attachments1;
+	GtkWidget *geany1;
 	GtkTooltips *menutips;
 	GtkWidget *ontop1;
 
@@ -1525,6 +1537,14 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	if(nPos >= 0 && !g_shortcuts[nPos].IsEmpty())
 		gtk_widget_add_accelerator (attachments1, "activate", accel_group, g_shortcuts[nPos].m_nKey, (GdkModifierType)g_shortcuts[nPos].GetModifierFlags(), (GtkAccelFlags)(GTK_ACCEL_VISIBLE));
 
+	geany1 = gtk_image_menu_item_new_with_mnemonic (_("Open in _Geany"));
+	gtk_widget_show (geany1);
+	gtk_container_add (GTK_CONTAINER (menu2), geany1);
+	icon = gtk_image_new_from_stock (GTK_STOCK_EDIT, GTK_ICON_SIZE_MENU);
+	gtk_widget_show (icon);
+	gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (geany1), icon);
+	gtk_tooltips_set_tip(menutips, geany1, _("Open the current node text in Geany (changes are not imported back automatically)."), NULL);
+
 	separatormenuitem1 = gtk_separator_menu_item_new ();
 	gtk_widget_show (separatormenuitem1);
 	gtk_container_add (GTK_CONTAINER (menu2), separatormenuitem1);
@@ -1622,6 +1642,12 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	gtk_check_menu_item_set_show_toggle(GTK_CHECK_MENU_ITEM(spellcheck1), TRUE);
 	gtk_widget_show (spellcheck1);
 	gtk_container_add (GTK_CONTAINER (menu3), spellcheck1);
+
+	spelllang1 = gtk_menu_item_new_with_mnemonic (_("Spellcheck _language"));
+	gtk_widget_show (spelllang1);
+	gtk_container_add (GTK_CONTAINER (menu3), spelllang1);
+	spelllangmenu = create_spellcheck_language_menu();
+	gtk_menu_item_set_submenu (GTK_MENU_ITEM (spelllang1), spelllangmenu);
 #endif
 
 	textonly1 = gtk_menu_item_new_with_mnemonic (_("Change View _Mode"));
@@ -2023,6 +2049,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	g_signal_connect (GTK_OBJECT (picture1), "activate", G_CALLBACK(on_insert_picture_activate), NULL);
 	g_signal_connect (GTK_OBJECT (remove_format1), "activate", G_CALLBACK(on_remove_format_activate), NULL);
 	g_signal_connect (GTK_OBJECT (attachments1), "activate", G_CALLBACK(on_node_attachments_activate), NULL);
+	g_signal_connect (GTK_OBJECT (geany1), "activate", G_CALLBACK(on_open_in_geany_activate), NULL);
 
 	GLADE_HOOKUP_OBJECT (window1, menuitem1, "menuitem1");
 	GLADE_HOOKUP_OBJECT (window1, menu1, "menu1");
@@ -2031,6 +2058,8 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GLADE_HOOKUP_OBJECT (window1, wrap1, "wrap1");
 #ifdef HAVE_ENCHANT
 	GLADE_HOOKUP_OBJECT (window1, spellcheck1, "spellcheck1");
+	GLADE_HOOKUP_OBJECT (window1, spelllang1, "spelllang1");
+	GLADE_HOOKUP_OBJECT (window1, spelllangmenu, "spellcheck_lang_menu");
 #endif
 	GLADE_HOOKUP_OBJECT (window1, title1, "title1");
 	GLADE_HOOKUP_OBJECT (window1, menutool1, "menutool1");
@@ -2070,6 +2099,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GLADE_HOOKUP_OBJECT (window1, picture1, "picture1");
 	GLADE_HOOKUP_OBJECT (window1, remove_format1, "remove_format1");
 	GLADE_HOOKUP_OBJECT (window1, attachments1, "attachments1");
+	GLADE_HOOKUP_OBJECT (window1, geany1, "geany1");
 	GLADE_HOOKUP_OBJECT (window1, menufull1, "menufull1");
 
 #ifdef _NOKIA_MAEMO

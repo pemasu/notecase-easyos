@@ -32,7 +32,10 @@ public:
 	void SetTitle(const char *szText);
 	void SetFilename(const char *szName);
 	void SetDirectory(const char *szPath);
-	void AddFilter(const char *szText, const char *szPtrn);
+	//bIncludeExtensionless also shows files with no extension
+	//(extensionless scripts, common in EasyOS) in this filter,
+	//when their content looks like text (see FileDialog.cpp)
+	void AddFilter(const char *szText, const char *szPtrn, bool bIncludeExtensionless = false);
 	
 	bool IsOpenDialog(){ return m_bOpenDialog; }
 	bool DoModal();

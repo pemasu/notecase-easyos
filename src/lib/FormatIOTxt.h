@@ -3,7 +3,7 @@
 //
 // This code is licensed under BSD license.See "license.txt" for more details.
 //
-// File: Implements plain text and shell/C source format I/O
+// File: Implements plain text and shell/C/Python source format I/O
 ////////////////////////////////////////////////////////////////////////////
 
 #ifndef FormatIOTxt_H__
@@ -11,10 +11,11 @@
 
 #include "FormatIOBase.h"
 
-// True if the file starts with a shell shebang line
-// (#!/bin/sh, #!/bin/bash, #!/usr/bin/env bash, busybox sh, ...).
+// True if the file starts with a shell or Python shebang line
+// (#!/bin/sh, #!/bin/bash, #!/usr/bin/env bash, busybox sh,
+// #!/usr/bin/env python3, ...).
 // Used to import extensionless EasyOS scripts without asking.
-bool TxtHasShellShebang(const char *szFile);
+bool TxtHasScriptShebang(const char *szFile);
 
 class FormatIO_Txt : public FormatIO_Base
 {

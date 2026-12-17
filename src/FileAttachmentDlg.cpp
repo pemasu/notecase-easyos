@@ -526,8 +526,6 @@ void att_list_drag_data_received(GtkWidget *widget, GdkDragContext *context, gin
 	GtkWidget *treeview = lookup_widget(pDlg->m_pDialog, "treeview");
 	GtkListStore *store = (GtkListStore *)gtk_tree_view_get_model((GtkTreeView *)treeview);
 
-	gchar   *_sdata;
-
 	gboolean dnd_success = FALSE;
 	gboolean delete_selection_data = FALSE;
 
@@ -543,36 +541,11 @@ void att_list_drag_data_received(GtkWidget *widget, GdkDragContext *context, gin
 			// Ask the user to move or copy, then set the context action
 			context->action = GDK_ACTION_COPY;
 		}
-		if (context->action == GDK_ACTION_MOVE)
-			delete_selection_data = TRUE;
-
-		_sdata = (gchar*)selection_data-> data;
-		TRACE("string: %s", _sdata);
-		dnd_success = TRUE;
-
-		//
-		std::vector<std::string> lstFiles;
-		std::string strFiles(_sdata);
-		std::string::size_type nPos = strFiles.find('\n');
-		while(nPos != std::string::npos){
-			std::string strLine = strFiles.substr(0, nPos);
-			replaceall(strLine, "\r", "");
-
-			strFiles = strFiles.substr(nPos+1);
-
-			//strip "file://" prefix
-			if(strLine.substr(0, 7) == "file://"){
-				#ifdef _WIN32
-					strLine = strLine.substr(8);
-				#else
-					strLine = strLine.substr(7);
-				#endif
-			}
-			HTMLParser::UnescapeURI(strLine);
-			lstFiles.push_back(strLine);
-
-			nPos = strFiles.find('\n');
-		}
+		//parse the uri-list into local paths (handles
+		//file://hostname/path from ROX-Filer and friends)
+		std::vector<std::string> lstFiles =
+			ParseUriListFiles((const char *)selection_data->data,
+			                  selection_data->length);
 
 		int nMax = lstFiles.size();
 		if(nMax > 0)
@@ -587,6 +560,7 @@ void att_list_drag_data_received(GtkWidget *widget, GdkDragContext *context, gin
 			if(GTK_RESPONSE_YES == result)
 			{
 				int nIdx = ((FileAttachmentDlg *)data)->m_nNodeIdx;
+				int nAttached = 0;
 
 				for(int i=0; i<nMax; i++)
 				{
@@ -639,6 +613,7 @@ void att_list_drag_data_received(GtkWidget *widget, GdkDragContext *context, gin
 					}
 
 					g_doc.GetNodeByIdx(nIdx).m_lstAttachments.push_back(info);
+					nAttached++;
 
 					//refresh GUI list
 					GtkTreeIter iter;
@@ -664,12 +639,21 @@ void att_list_drag_data_received(GtkWidget *widget, GdkDragContext *context, gin
 				}
 
 				//force redraw to refresh scroll bar
+				if(treeview->window)
 				gdk_window_clear_area (treeview->window,
                         treeview->allocation.x,
                         treeview->allocation.y,
                         treeview->allocation.width,
                         treeview->allocation.height);
 				gtk_widget_queue_draw (treeview);
+
+				// Only now report success, and only ask the source to
+				// delete the originals (MOVE) if every file was attached.
+				// On "No", cancellation or any failure the originals stay.
+				if(nAttached > 0)
+					dnd_success = TRUE;
+				if((context->action == GDK_ACTION_MOVE) && (nAttached == nMax))
+					delete_selection_data = TRUE;
 			}
 		}
 	}

@@ -59,6 +59,7 @@ void on_link_wizard_activate (GtkMenuItem *menuitem, gpointer user_data);
 void on_save_picture_activate (GtkMenuItem *menuitem, gpointer user_data);
 void on_insert_picture_activate (GtkMenuItem *menuitem, gpointer user_data);
 void on_node_attachments_activate (GtkMenuItem *menuitem, gpointer user_data);
+void on_open_in_geany_activate (GtkMenuItem *menuitem, gpointer user_data);
 void on_view_shortcuts_activate (GtkMenuItem *menuitem, gpointer user_data);
 void on_text_bold_activate (GtkMenuItem *menuitem, gpointer user_data);
 void on_text_italic_activate (GtkMenuItem *menuitem, gpointer user_data);
@@ -84,6 +85,11 @@ void on_wrap_activate (GtkMenuItem *menuitem, gpointer user_data);
 #ifdef HAVE_ENCHANT
 void on_spellcheck_activate (GtkMenuItem *menuitem, gpointer user_data);
 void set_spellcheck_activated(bool bActivate);
+void on_spellcheck_language_activate (GtkMenuItem *menuitem, gpointer user_data);
+//build View > Spellcheck language submenu (Auto + installed dictionaries)
+GtkWidget *create_spellcheck_language_menu();
+//check the radio item matching the current setting (no activate loop)
+void refresh_spellcheck_language_menu();
 #endif
 
 void set_show_toolbar(bool bShow);

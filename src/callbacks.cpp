@@ -27,12 +27,16 @@
 
 #ifndef _WIN32
  #include <libgen.h>		//basename
+ #include <fcntl.h>
+ #include <strings.h>		//strcasecmp
+ #include <unistd.h>
 #endif
 
 #include <gtk/gtk.h>
 #include <gdk/gdkkeysyms.h>
 #include <pango/pango.h>
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <time.h>
 #include <errno.h>
 #include "lib/NoteDocument.h"
@@ -179,6 +183,7 @@ bool g_bCloseDlgOnTextEnter = true;
 int	 g_nPasteOffset = 0;
 int  g_nPasteLen	= 0;
 bool g_bIgnorePaste = false;
+static guint g_nClearFmtTimer = 0;
 bool g_bIoOperationInProgress = false;
 
 extern bool g_bMinimizeToTray;
@@ -1291,6 +1296,10 @@ void RefreshTextFormat(NoteNode &node, bool bAddPictures, int nFrom, int nTo)
 	//syntax highlighting for Bash/C code notes (display only);
 	//remove_all_tags above also removed the syntax tags
 	syntax_set_language(SyntaxLangFromName(node.GetSourceLanguage()));
+#ifdef HAVE_ENCHANT
+	//code nodes (bash/c/python) are not spellchecked
+	spellcheck_set_source_language(node.GetSourceLanguage());
+#endif
 }
 
 bool save_file(const char *filename, bool bRememberPath, bool bAutosave, const char *szPassword)
@@ -1972,8 +1981,11 @@ void on_menu_import (GtkMenuItem *menuitem, gpointer user_data)
 	FileDialog dlg(true);
 	dlg.SetTitle(_("Import from file"));
 
-	//define filters
-	dlg.AddFilter(_("All supported formats"), "*.ncd|*.nce|*.hnc|*.gjots2|*.xml|*.MM|*.txt|*.md|*.markdown|*.opml|*.sh|*.bash|*.c|*.h");
+	//define filters; extensionless files are shown too in the
+	//default and source filters: EasyOS scripts often have no
+	//.sh ending, and the shebang is recognised on import.
+	//Binaries without an extension stay hidden (content check).
+	dlg.AddFilter(_("All supported formats"), "*.ncd|*.nce|*.hnc|*.gjots2|*.xml|*.MM|*.txt|*.md|*.markdown|*.opml|*.sh|*.bash|*.c|*.h|*.py", true);
 	dlg.AddFilter(_("NoteCase document (*.ncd)"), "*.ncd");
 	dlg.AddFilter(_("NoteCase encrypted document (*.nce)"), "*.nce");
 	dlg.AddFilter(_("NoteCenter document (*.hnc)"), "*.hnc");
@@ -1982,9 +1994,8 @@ void on_menu_import (GtkMenuItem *menuitem, gpointer user_data)
 	dlg.AddFilter(_("MM/LX Mindmap/Outline document (*.MM)"), "*.MM");
 	dlg.AddFilter(_("Markdown file (*.md)"), "*.md|*.markdown");
 	dlg.AddFilter(_("OPML file (*.opml)"), "*.opml");
-	dlg.AddFilter(_("Shell/C source (*.sh; *.bash; *.c; *.h)"), "*.sh|*.bash|*.c|*.h");
-	//"All files" also matches extensionless scripts; a shell
-	//shebang is then recognised automatically on load
+	dlg.AddFilter(_("Shell/C/Python source (*.sh; *.bash; *.c; *.h; *.py)"), "*.sh|*.bash|*.c|*.h|*.py", true);
+	//"All files" matches everything, extensionless included
 	dlg.AddFilter(_("All files (*)"), "*");
 
 	//set initial directory from INI (store last used)
@@ -2760,14 +2771,107 @@ void on_spellcheck_activate (GtkMenuItem *menuitem, gpointer user_data)
 {
 	bool bActive = gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(menuitem));
 	if(bActive && !spellcheck_set_enabled(true)){
-		//no dictionary: uncheck again, message already shown
+		//no dictionary: uncheck again, message already queued
 		gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(menuitem), FALSE);
 		return;
 	}
 	if(!bActive)
 		spellcheck_set_enabled(false);
 	g_objIni.SetValue("Display", "SpellCheck", bActive ? 1 : 0);
+	//a selected dictionary that no longer exists falls back to Auto
+	g_objIni.SetValue("Display", "SpellCheckLang",
+	                  spellcheck_get_language().c_str());
+	refresh_spellcheck_language_menu();
 	restart_enc_unload_timer();
+}
+
+//guard: programmatic radio updates must not re-enter the callback
+static bool g_bUpdatingSpellLangMenu = false;
+
+void refresh_spellcheck_language_menu()
+{
+	GtkWidget *menu = lookup_widget(window1, "spellcheck_lang_menu");
+	if(!menu)
+		return;
+	std::string strSetting = spellcheck_get_language();
+	GList *lst = gtk_container_get_children(GTK_CONTAINER(menu));
+	g_bUpdatingSpellLangMenu = true;
+	for(GList *pItem = lst; pItem; pItem = pItem->next){
+		const char *szTag = (const char*)g_object_get_data(
+			G_OBJECT(pItem->data), "spellcheck-lang");
+		bool bActive = szTag && strSetting == szTag;
+		if(gtk_check_menu_item_get_active(
+		       GTK_CHECK_MENU_ITEM(pItem->data)) != (bActive ? TRUE : FALSE))
+			gtk_check_menu_item_set_active(
+				GTK_CHECK_MENU_ITEM(pItem->data), bActive ? TRUE : FALSE);
+	}
+	g_bUpdatingSpellLangMenu = false;
+	g_list_free(lst);
+}
+
+void on_spellcheck_language_activate (GtkMenuItem *menuitem, gpointer user_data)
+{
+	if(g_bUpdatingSpellLangMenu)
+		return;
+	if(!gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(menuitem)))
+		return;	//only the newly selected radio item acts
+	const char *szTag = (const char*)g_object_get_data(
+		G_OBJECT(menuitem), "spellcheck-lang");
+	std::string strActual;
+	spellcheck_set_language(szTag ? szTag : "", strActual);
+	g_objIni.SetValue("Display", "SpellCheckLang", strActual.c_str());
+	if(strActual != (szTag ? szTag : ""))
+		refresh_spellcheck_language_menu();
+	restart_enc_unload_timer();
+	(void)user_data;
+}
+
+static void populate_spellcheck_language_menu(GtkWidget *menu)
+{
+	//clear previous items (the menu is rebuilt when shown: the
+	//installed list at startup does not always include every
+	//provider yet, e.g. voikko's "fi")
+	GList *lstOld = gtk_container_get_children(GTK_CONTAINER(menu));
+	for(GList *pItem = lstOld; pItem; pItem = pItem->next)
+		gtk_widget_destroy(GTK_WIDGET(pItem->data));
+	g_list_free(lstOld);
+
+	GSList *group = NULL;
+	std::string strSetting = spellcheck_get_language();
+	std::vector<SpellLanguage> lstLangs = spellcheck_list_languages();
+	g_bUpdatingSpellLangMenu = true;
+	for(int i = -1; i < (int)lstLangs.size(); i++){
+		std::string strTag = (i < 0) ? "" : lstLangs[i].strTag;
+		std::string strLabel = (i < 0) ? _("Auto (system)")
+		                               : lstLangs[i].strLabel;
+		GtkWidget *item = gtk_radio_menu_item_new_with_label(
+			group, strLabel.c_str());
+		group = gtk_radio_menu_item_get_group(GTK_RADIO_MENU_ITEM(item));
+		g_object_set_data_full(G_OBJECT(item), "spellcheck-lang",
+		                       g_strdup(strTag.c_str()), g_free);
+		gtk_widget_show(item);
+		gtk_container_add(GTK_CONTAINER(menu), item);
+		g_signal_connect(item, "activate",
+		                 G_CALLBACK(on_spellcheck_language_activate), NULL);
+		if(strSetting == strTag)
+			gtk_check_menu_item_set_active(
+				GTK_CHECK_MENU_ITEM(item), TRUE);
+	}
+	g_bUpdatingSpellLangMenu = false;
+}
+
+static void on_spellcheck_language_menu_show(GtkWidget *menu, gpointer)
+{
+	populate_spellcheck_language_menu(menu);
+}
+
+GtkWidget *create_spellcheck_language_menu()
+{
+	GtkWidget *menu = gtk_menu_new();
+	populate_spellcheck_language_menu(menu);
+	g_signal_connect(menu, "show",
+	                 G_CALLBACK(on_spellcheck_language_menu_show), NULL);
+	return menu;
 }
 #endif
 
@@ -3086,7 +3190,9 @@ void on_insert_text (GtkTextBuffer *textbuffer, GtkTextIter *arg1, gchar *arg2, 
 
 	g_nPasteOffset = nOffset;
 	g_nPasteLen	= g_utf8_strlen(arg2, -1);
-	g_timeout_add (0, clear_formatting_timer, NULL);
+	//coalesce: one pending refresh, not one per inserted character
+	if(!g_nClearFmtTimer)
+		g_nClearFmtTimer = g_timeout_add (0, clear_formatting_timer, NULL);
 
 	DocAction *pCurAction = dynamic_cast<DocAction *>(g_undoManager.GetCurrentAction());
 
@@ -3962,13 +4068,17 @@ void on_menu_node_properties (GtkMenuItem *menuitem, gpointer user_data)
 			dlg.RefreshKeywords();
 			node.SetKeywords(dlg.m_strKeywords.c_str());
 
-			//set source language (syntax highlighting: none/bash/c)
+			//set source language (none/bash/c/python)
 			if(node.GetSourceLanguage() != dlg.m_strSourceLanguage){
 				node.SetSourceLanguage(dlg.m_strSourceLanguage.c_str());
 				g_doc.SetModified(true);
 				RefreshMainTitle();
-				if(nIdx == g_doc.m_nActiveNodeIdx)
+				if(nIdx == g_doc.m_nActiveNodeIdx){
 					syntax_set_language(SyntaxLangFromName(node.GetSourceLanguage()));
+#ifdef HAVE_ENCHANT
+					spellcheck_set_source_language(node.GetSourceLanguage());
+#endif
+				}
 			}
 
 			//set/refresh gui for the "finished" state
@@ -4809,6 +4919,115 @@ void on_view_text_only_mode (GtkMenuItem *menuitem, gpointer user_data)
 	}
 }
 
+
+void on_open_in_geany_activate (GtkMenuItem *menuitem, gpointer user_data)
+{
+	g_objCrashLog.AddMsg("ACTION: Open in Geany\n");
+
+#ifdef _WIN32
+	gtkMessageBox(_("Open in Geany is only supported on Linux."), GTK_BUTTONS_OK, GTK_MESSAGE_ERROR);
+#else
+	//include edits that have not yet been copied from the editor to the node
+	UpdateTextFromScreen();
+
+	if(g_doc.m_nActiveNodeIdx < 0 || (unsigned int)g_doc.m_nActiveNodeIdx >= g_doc.GetNodeCount()){
+		gtkMessageBox(_("No selected node!"));
+		return;
+	}
+
+	gchar *szGeany = g_find_program_in_path("geany");
+	if(!szGeany){
+		gtkMessageBox(_("Geany was not found in PATH.\nInstall Geany and try again."), GTK_BUTTONS_OK, GTK_MESSAGE_ERROR);
+		return;
+	}
+
+	NoteNode &node = g_doc.GetNodeByIdx(g_doc.m_nActiveNodeIdx);
+	const char *szFileName = "node.txt";
+	const std::string &strLanguage = node.GetSourceLanguage();
+	if(0 == strcasecmp(strLanguage.c_str(), "bash") ||
+	   0 == strcasecmp(strLanguage.c_str(), "sh") ||
+	   0 == strcasecmp(strLanguage.c_str(), "shell"))
+		szFileName = "node.sh";
+	else if(0 == strcasecmp(strLanguage.c_str(), "c"))
+		szFileName = "node.c";
+	else if(0 == strcasecmp(strLanguage.c_str(), "python"))
+		szFileName = "node.py";
+
+	//fixed file name inside a private temporary directory; the node title
+	//or document content is never used as a path
+	GError *pError = NULL;
+	gchar *szTmpDir = g_dir_make_tmp("notecase-geany-XXXXXX", &pError);
+	if(!szTmpDir){
+		std::string strMsg = _("Failed to create a temporary file for Geany.");
+		if(pError && pError->message){
+			strMsg += "\n";
+			strMsg += pError->message;
+		}
+		gtkMessageBox(strMsg.c_str(), GTK_BUTTONS_OK, GTK_MESSAGE_ERROR);
+		if(pError) g_error_free(pError);
+		g_free(szGeany);
+		return;
+	}
+
+	gchar *szTmpFile = g_build_filename(szTmpDir, szFileName, NULL);
+	int nFd = g_open(szTmpFile, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	bool bWritten = (nFd >= 0);
+	if(bWritten){
+		const std::string &strText = node.GetText();
+		const char *pData = strText.c_str();
+		size_t nRemaining = strText.size();
+		while(nRemaining > 0){
+			ssize_t nWritten = write(nFd, pData, nRemaining);
+			if(nWritten < 0){
+				if(EINTR == errno)
+					continue;
+				bWritten = false;
+				break;
+			}
+			if(0 == nWritten){
+				bWritten = false;
+				break;
+			}
+			pData += nWritten;
+			nRemaining -= (size_t)nWritten;
+		}
+		if(0 != close(nFd))
+			bWritten = false;
+	}
+
+	if(!bWritten){
+		gtkMessageBox(_("Failed to create a temporary file for Geany."), GTK_BUTTONS_OK, GTK_MESSAGE_ERROR);
+		g_unlink(szTmpFile);
+		g_rmdir(szTmpDir);
+		g_free(szTmpFile);
+		g_free(szTmpDir);
+		g_free(szGeany);
+		return;
+	}
+
+	//separate argv entries, no shell command line
+	gchar *argv[3];
+	argv[0] = szGeany;
+	argv[1] = szTmpFile;
+	argv[2] = NULL;
+	if(!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &pError)){
+		std::string strMsg = _("Failed to start Geany.");
+		if(pError && pError->message){
+			strMsg += "\n";
+			strMsg += pError->message;
+		}
+		gtkMessageBox(strMsg.c_str(), GTK_BUTTONS_OK, GTK_MESSAGE_ERROR);
+		if(pError) g_error_free(pError);
+		g_unlink(szTmpFile);
+		g_rmdir(szTmpDir);
+	}
+	//on success the temporary file is left in place for Geany to read
+	g_free(szTmpFile);
+	g_free(szTmpDir);
+	g_free(szGeany);
+#endif
+}
+
 void on_view_calc_word_count (GtkMenuItem *menuitem, gpointer user_data)
 {
 	g_objCrashLog.AddMsg("ACTION: Calc word count\n");
@@ -5102,41 +5321,53 @@ void on_view_calc_word_count (GtkMenuItem *menuitem, gpointer user_data)
 
 void calc_word_count(const gchar *szText, int &nWords, int &nLines, int &nCharacters)
 {
-	//calc characters
-	nCharacters = g_utf8_strlen(szText, -1);
+	nWords		= 0;
+	nLines		= 0;
+	nCharacters	= 0;
 
-	//calc lines
-	if(nCharacters < 1)
-		nLines = 0;
-	else
-	{
-		nLines = 1;
+	if(NULL == szText || '\0' == *szText)
+		return;
 
-		const gchar *szPos = szText;
-		while(NULL != szPos)
-		{
-			if(*szPos == '\r' || *szPos == '\n')
-				nLines++;
-
-			const gchar *szStart = szPos;
-			szPos = g_utf8_find_next_char(szPos, NULL);
-			if(szStart == szPos)
-				break;
-		}
-	}
-
-	//calc words
-	nWords = 0;
+	//NOTE: the original loop ran while(NULL != szPos) and relied on
+	//g_utf8_find_next_char() stopping at the terminating '\0'.
+	//Current glib returns a pointer past the terminator instead,
+	//so the loop read beyond the end of the string and crashed
+	//(Calculate Word Count). Stop at '\0' explicitly, and treat
+	//invalid UTF-8 bytes as single separator characters so that
+	//node text in a legacy encoding can not break the count.
 	bool bInsideWord = false;
+	bool bPrevCR	 = false;
+	int  nBreaks	 = 0;
+
 	const gchar *szPos = szText;
-	while(NULL != szPos)
+	while('\0' != *szPos)
 	{
-		gunichar nChar = g_utf8_get_char(szPos);
+		gunichar nChar = g_utf8_get_char_validated(szPos, -1);
+		const gchar *szNext;
+		if((gunichar)-1 == nChar || (gunichar)-2 == nChar)
+		{
+			//invalid or truncated UTF-8: one byte, separator
+			nChar	= 0;
+			szNext	= szPos + 1;
+		}
+		else
+			szNext	= g_utf8_next_char(szPos);
+
+		nCharacters++;
+
+		//count lines, a CRLF pair is a single line break
+		if('\r' == nChar)
+			nBreaks++;
+		else if('\n' == nChar && !bPrevCR)
+			nBreaks++;
+		bPrevCR = ('\r' == nChar);
+
+		//count words (original classification)
 		if( g_unichar_isspace(nChar) ||
 			g_unichar_ispunct(nChar) ||
-			*szPos == '\r' ||
-			*szPos == '\n' ||
-			(!g_unichar_isdigit(nChar) && !g_unichar_isalpha(nChar) && (*szPos != '_')&& (*szPos != '-')))
+			'\r' == nChar ||
+			'\n' == nChar ||
+			(!g_unichar_isdigit(nChar) && !g_unichar_isalpha(nChar) && ('_' != nChar) && ('-' != nChar)))
 		{
 			if(bInsideWord)
 				nWords ++;
@@ -5145,11 +5376,14 @@ void calc_word_count(const gchar *szText, int &nWords, int &nLines, int &nCharac
 		else
 			bInsideWord	= true;
 
-		const gchar *szStart = szPos;
-		szPos = g_utf8_find_next_char(szPos, NULL);
-		if(szStart == szPos)
-			break;
+		szPos = szNext;
 	}
+
+	//the last word has no trailing separator
+	if(bInsideWord)
+		nWords ++;
+
+	nLines = nBreaks + 1;
 }
 
 void on_new_notecase1_activate (GtkMenuItem *menuitem, gpointer user_data)
@@ -6227,8 +6461,6 @@ gboolean textview_on_drop(GtkWidget *widget, GdkDragContext *context, gint x, gi
 
 void drag_data_received_handl(GtkWidget *widget, GdkDragContext *context, gint x, gint y, GtkSelectionData *selection_data, guint target_type, guint time, gpointer data)
 {
-	gchar   *_sdata;
-
 	gboolean dnd_success = FALSE;
 	gboolean delete_selection_data = FALSE;
 
@@ -6246,37 +6478,11 @@ void drag_data_received_handl(GtkWidget *widget, GdkDragContext *context, gint x
 			// Ask the user to move or copy, then set the context action
 			context->action = GDK_ACTION_COPY;
 		}
-		if (context->action == GDK_ACTION_MOVE)
-			delete_selection_data = TRUE;
-
-		// Check that we got the format we can use
-		_sdata = (gchar*)selection_data-> data;
-		TRACE("string: %s", _sdata);
-		dnd_success = TRUE;
-
-		//
-		std::vector<std::string> lstFiles;
-		std::string strFiles(_sdata);
-		std::string::size_type nPos = strFiles.find('\n');
-		while(nPos != std::string::npos){
-			std::string strLine = strFiles.substr(0, nPos);
-			replaceall(strLine, "\r", "");
-
-			strFiles = strFiles.substr(nPos+1);
-
-			//strip "file://" prefix
-			if(strLine.substr(0, 7) == "file://"){
-				#ifdef _WIN32
-					strLine = strLine.substr(8);
-				#else
-					strLine = strLine.substr(7);
-				#endif
-			}
-			HTMLParser::UnescapeURI(strLine);
-			lstFiles.push_back(strLine);
-
-			nPos = strFiles.find('\n');
-		}
+		//parse the uri-list into local paths (handles
+		//file://hostname/path from ROX-Filer and friends)
+		std::vector<std::string> lstFiles =
+			ParseUriListFiles((const char *)selection_data->data,
+			                  selection_data->length);
 
 		int nMax = lstFiles.size();
 		if(nMax > 0)
@@ -6291,8 +6497,9 @@ void drag_data_received_handl(GtkWidget *widget, GdkDragContext *context, gint x
 			if(GTK_RESPONSE_YES == result)
 			{
 				int nIdx = GetSelectedNodeIdx();
+				int nAttached = 0;
 
-				for(int i=0; i<nMax; i++)
+				for(int i=0; i<nMax && nIdx >= 0; i++)
 				{
 					std::string strLocaleFile;
 					Utf8ToLocale(lstFiles[i].c_str(), strLocaleFile);
@@ -6343,6 +6550,7 @@ void drag_data_received_handl(GtkWidget *widget, GdkDragContext *context, gint x
 					}
 
 					g_doc.GetNodeByIdx(nIdx).m_lstAttachments.push_back(info);
+					nAttached++;
 
 					g_doc.SetModified(true);
 					RefreshMainTitle();
@@ -6358,14 +6566,23 @@ void drag_data_received_handl(GtkWidget *widget, GdkDragContext *context, gint x
 					UpdateUndoRedoMenus();
 				}
 
+				// Only now report success, and only ask the source to
+				// delete the originals (MOVE) if every file was attached.
+				// On "No", cancellation or any failure the originals stay.
+				if(nAttached > 0)
+					dnd_success = TRUE;
+				if((context->action == GDK_ACTION_MOVE) && (nAttached == nMax))
+					delete_selection_data = TRUE;
+
 				//refresh "node attachments" toggle button state
-				bool bAttExist = (!g_doc.GetNodeByIdx(nIdx).m_lstAttachments.empty());
+				bool bAttExist = (nIdx >= 0 && !g_doc.GetNodeByIdx(nIdx).m_lstAttachments.empty());
 				g_signal_handlers_block_by_func(g_wnd.m_pToolbarAttachment, (void *)on_node_attachments_activate, 0);
 				gtk_toggle_tool_button_set_active(GTK_TOGGLE_TOOL_BUTTON(g_wnd.m_pToolbarAttachment), bAttExist);
 				g_signal_handlers_unblock_by_func(g_wnd.m_pToolbarAttachment, (void *)on_node_attachments_activate, 0);
 
 				//show attachment dialog
-				on_node_attachments_activate(NULL, NULL);
+				if(nAttached > 0)
+					on_node_attachments_activate(NULL, NULL);
 			}
 		}
 	}
@@ -6428,6 +6645,7 @@ void edit_node_title(int nSelFrom, int nSelLen, const char *szTitle)
 
 gboolean clear_formatting_timer(gpointer data)
 {
+	g_nClearFmtTimer = 0;
 	//only for paste operation
 	if(!g_bIgnorePaste){
 		//fix: remove all formatting from the pasted content
