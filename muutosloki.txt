@@ -1,0 +1,390 @@
+NoteCase 2.0-easyos - muutosloki
+===========================
+
+17.12.2026 Versio nimetty 2.0-easyos
+------------------------------------
+Ohjelman versionimi muutettu 1.9.8:sta 2.0-easyos:ksi
+(src/config.h APP_VER_STR, Makefile VERSION). Muita
+muutoksia ei tehty; kevyt Bash/C-syntaksivaritys ja
+alla kirjatut alkuperaiset muutokset ennallaan.
+
+16.12.2026 Skripti- ja C-tiedostojen automaattinen tuonti
+----------------------------------------------------------
+File > Import tunnistaa nyt shell- ja C-lahdetiedostot itse,
+ilman kasin tehtavia valintoja. Tuotu tiedosto tulee yhdeksi
+solmuksi nykyisen dokumentin loppuun (undo toimii kuten
+muissakin tuonneissa), otsikkona tiedostonimi ja
+lahdekielikentta asetettuna, joten syntaksivaritys toimii
+heti.
+
+Tunnistus:
+- Paate .sh/.bash -> kieli "bash", .c/.h -> kieli "c"
+  (isoja kirjaimia ei erotella).
+- Shebang ensimmaisella rivilla -> kieli "bash", myos
+  paatteettomissa tiedostoissa (EasyOS:n skriptit ovat
+  yleensa paatteettomia) ja .txt-tiedostoissa. Tunnistetaan
+  mm. #!/bin/sh, #!/bin/bash, #!/bin/ash, #!/usr/bin/env bash,
+  #!/usr/bin/env -S bash -e ja #!/bin/busybox sh.
+  Muut tulkit (esim. python3) eivat aseta kielta.
+- Paatteeton skripti valitaan Import-dialogin "All files"-
+  suodattimella; shebang tunnistetaan latauksessa ennen
+  "tuntematon formaatti" -kysymysta, joten kysymysta ei tule.
+  Paatteeton tiedosto ilman shebangia kysyy edelleen,
+  ladataanko se tekstina.
+- Import-suodattimiin lisatty *.sh|*.bash|*.c|*.h
+  ("All supported formats" ja oma "Shell/C source" -rivi).
+
+Sisalto:
+- Lahdetiedostoista poistetaan UTF-8 BOM ja CRLF/CR-
+  rivinvaihdot normalisoidaan LF:ksi. Muuten sisalto
+  sellaisenaan, myos shebang-rivi.
+- Binaaritiedosto (NUL-tavu) hylataan virheilmoituksella
+  eika dokumentti muutu; samoin virheellinen UTF-8
+  lahdetiedostossa. Tyhja skripti tuodaan tyhjana solmuna.
+- Tavallinen .txt-tuonti ennallaan (otsikko "New node",
+  sisalto koskematta), paitsi binaaritiedosto hylataan
+  nyt myos txt:na. .md/.opml-tuonti ennallaan.
+
+Muokatut tiedostot:
+- src/lib/FormatIOTxt.cpp/.h: TxtDetectLanguage
+  (paate + shebang), TxtHasShellShebang, Load lukee
+  tiedoston ensin kokonaan ja validoi ennen dokumentin
+  tyhjentamista; solmun otsikko ja lahdekieli asetetaan.
+- src/lib/NoteDocument.cpp: .sh/.bash/.c/.h -> FORMAT_TXT;
+  tuntematon paate + shell-shebang -> FORMAT_TXT ilman
+  kayttajakysymysta.
+- src/callbacks.cpp: Import-dialogin suodattimet.
+
+Testaus: ei kaannetty tassa ymparistossa (ei GTK2-dev-
+kirjastoja). Tunnistuslogiikka testattu harnessilla
+oikeasta lahdekoodista irrotettuna: 34 tarkistusta,
+kaikki lapi (paatteet, shebang-muodot myos env/busybox/
+CRLF/BOM, python-shebang ei aseta kielta, UTF-8-
+validointi, rivinvaihtojen normalisointi). Ensimmainen
+oikea kaannos Petrin koneella: make -j$(nproc), sitten
+File > Import paatteettomalle skriptille.
+
+16.12.2026 Syntaksivaritys Bashille ja C:lle
+---------------------------------------------
+Kevyt varitys koodisolmuille GtkTextTageilla, ei
+gtksourceviewia. Vain Bash ja C, ei muita kielia.
+
+Kaytto: solmun ominaisuudet (Node Properties) >
+"Source language:" > None / Bash / C. Valinta tallentuu
+solmun olemassa olevaan lahdekielikenttaan
+(m_strSourceLanguage, arvot "", "bash", "c"), joten
+vanhat dokumentit aukeavat ennallaan. Vanhat arvot
+"sh"/"shell" tulkitaan Bashiksi, muut vanhat arvot
+nayttavat None-valinnan mutta sailyvat dokumentissa,
+kunnes kayttaja vaihtaa valintaa dialogissa.
+Oletus None. Solmua vaihdettaessa varitys seuraa
+solmun kielta; None poistaa tagit.
+
+Varit (vaalea tausta):
+- avainsanat (myos C-tyypit ja Bashin yleiset
+  sisaiset komennot): sininen, lihavoitu
+- merkkijonot ja C:n merkkilitteraalit: tummanpunainen
+- kommentit: vihrea, kursivoitu
+- numerot: ruskeanoranssi
+- C:n esikasittelyrivit (#include, #define...): violetti
+- Bashin muuttujat ($VAR, ${VAR}, $#, $@... myos
+  lainausmerkkien sisalla): tumma syaani
+
+Toteutus:
+- Uudet src/SyntaxHighlight.h/.cpp: yksinkertainen
+  tokenizer (ei parseri), UTF-8-turvallinen (ei-ASCII
+  tavut tunnisteen osina, ei pilkota). C: // ja /* */
+  -kommentit, merkkijonot escapeineen, esikasittely
+  rivin alussa (myos jatkorivit). Bash: # vain sanan
+  alussa (ei ${#...} eika URL-fragmentti), '...'
+  kirjaimellinen, "..." muuttujineen.
+- Tagit luodaan kerran kaynnistyksessa ennen hyperlinkki-
+  ja kayttajan muotoilutageja, joten ne voittavat
+  etualan varin ristiriidassa. Tageissa ei ole
+  alleviivausta eika taustaa, joten oikeinkirjoituksen
+  aaltoviiva ei hairiinny. Tagien lisays/poisto ei
+  laukaise "changed"-signaalia, ei aseta dokumenttia
+  muokatuksi eika mene undo-historiaan (undo seuraa
+  vain lisays/poisto-operaatioita).
+- Uudelleenvaritys 400 ms viiveella muutoksen jalkeen
+  (debounce kuten spellcheck), vain nakyva solmu.
+  Yli 1 Mt teksti ohitetaan, ettei editori takeltele.
+- RefreshTextFormatin lopussa varitys asetetaan
+  uudelleen, koska sen remove_all_tags poistaa myos
+  synttaksitagit (solmun vaihto, liittaminen,
+  muotoilun undo/redo).
+- Export ja leikepoydan pelkka teksti eivat muutu:
+  tagit ovat vain nayttoa varten.
+
+Rajoitukset: Bashin heredoc ja $(...) lainausmerkkien
+sisalla varittyvat tavallisena tekstina/merkkijonona.
+C:n makroja ei jasenneta.
+
+Muokatut tiedostot:
+- src/SyntaxHighlight.h/.cpp (uudet)
+- src/NodePropertiesDlg.h/.cpp: "Source language:"
+  -valikko (None/Bash/C), m_strSourceLanguage
+- src/callbacks.cpp: kielen siirto dialogiin ja
+  takaisin (muutos merkitsee dokumentin muokatuksi,
+  aktiivinen solmu varittyy heti), RefreshTextFormat
+  asettaa varityksen
+- src/MainWnd.cpp: syntax_init
+- Makefile: SyntaxHighlight.o OBJS-listaan ja saanto
+
+Testaus: ei kaannetty tassa ymparistossa (ei GTK2-dev-
+kirjastoja). Tokenizer testattu harnessilla oikeasta
+lahdekoodista: Bash- ja C-naytteet, kommentit ja
+merkkijonot toistensa sisalla, $#- ja ${VAR}-muodot,
+URL-fragmentti, aeaeoe, sulkemattomat merkkijonot/
+kommentit, tyhja teksti, kielinimien tulkinta; tokenit
+jarjestyksessa eivatka paallekkain. SyntaxHighlight.cpp
+syntax-tarkistettu stub-otsikoilla (g++ -fsyntax-only
+-Wall -Wextra). Ensimmainen oikea kaannos Petrin
+koneella: make -j$(nproc).
+
+16.12.2026 Markdown- ja OPML-import
+------------------------------------
+Tuonti File > Import -dialogista; tuodut solmut liitetaan
+nykyisen dokumentin loppuun kuten muissakin formaateissa
+(undo toimii). Virheellinen tai tyhja tiedosto antaa
+virheilmoituksen eika muuta dokumenttia: tiedosto jasennetaan
+ensin kokonaan, vasta sitten dokumentti korvataan.
+
+Markdown (src/lib/FormatIOMarkdown.cpp, Load toteutettu):
+- Otsikot # .. ###### solmuiksi, seuraava teksti solmun
+  tekstiksi. Otsikkotasojen hyppaykset tasataan puuksi.
+- Syvemmat solmut: viennin **Otsikko**-rivi tunnistetaan
+  solmuksi. Vienti kirjoittaa nyt lisaksi nakymattoman
+  HTML-kommentin <!-- notecase-depth:N --> (ei nay
+  renderoidussa Markdownissa), jotta yli 6 tason syvyys
+  sailyy round-tripissa tarkasti. Ilman merkintaa lihavoitu
+  rivi tulkitaan solmuksi vain vientimuodossa (tyhja rivi
+  ennen ja jalkeen, edellinen solmu syvyydessa >= 5),
+  jolloin se asettuu syvyydelle 6.
+- Teksti ennen ensimmaista otsikkoa tulee juurisolmuksi
+  tiedoston nimella; otsikoton tiedosto yhdeksi solmuksi.
+- CRLF/CR, UTF-8 BOM, \#-escapetus puretaan, aidatut
+  koodilohkot (``` / ~~~) suojataan otsikkotulkinnalla.
+  Tekstin alun/lopun tyhjat rivit normalisoituvat pois.
+- Virheellinen UTF-8 tai tyhja tiedosto: virhe.
+
+OPML (src/lib/FormatIOOpml.cpp, Load toteutettu):
+- <outline text="_note">-sisakkaisyys puuksi. Myos
+  title/note-attribuutit ja elementin tekstisisalto
+  (myos CDATA) kelpaavat varalle.
+- Entiteetit puretaan (&amp; &lt; &gt; &quot; &apos;,
+  &#10; ja muut numeeriset). Tuntematon entiteetti,
+  rikkinainen XML, vaara juurielementti tai outlinejen
+  puuttuminen: virhe, dokumentti ei muutu.
+- UTF-16 BOM ja XML-julistuksen encoding muunnetaan
+  UTF-8:ksi g_convertilla; muunnoksen epaonnistuessa virhe.
+- Syvyysraja 1000 tasoa.
+
+Muokatut tiedostot:
+- src/lib/FormatIOMarkdown.cpp/.h, FormatIOOpml.cpp/.h:
+  Load toteutettu, Save ennallaan paitsi Markdown-viennin
+  syvyysmerkinta yli 6 tasolla.
+- src/lib/NoteDocument.cpp: Load-haarat FORMAT_MARKDOWN/
+  FORMAT_OPML (puuttuivat, tuonti olisi kaatunut tuntemattomaan
+  formaattiin), .markdown-paate tunnistetaan.
+- src/callbacks.cpp: Import-dialogin suodattimiin
+  *.md|*.markdown ja *.opml.
+- Open-dialogi ennallaan (vain .ncd/.nce); tuonti tapahtuu
+  Importin kautta nykyiseen dokumenttiin.
+
+Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-
+kirjastoja). Parserit testattu harnessilla oikeasta
+lahdekoodista irrotettuna: 70 tarkistusta, kaikki lapi.
+Mukana vientimuodon round-trip (myos syvyys 6-7, aeaeoe,
+tyhjat tekstit, samannimiset solmut, entiteetit),
+CRLF/BOM, otsikoton ja johdantoteksti, tasohyppaykset,
+koodiaidat, rikkinaiset OPML-tapaukset (13 kpl), syvyys
+100 ja yli 1000, 50 000 Markdown-solmua ja 20 000
+outlinea. Koko FormatIO-tiedostot syntax-tarkistettu
+stub-otsikoilla (g++ -fsyntax-only -Wall -Wextra).
+Ensimmäinen oikea käännös Petrin koneella: make -j$(nproc).
+
+16.12.2026 Kuvien skaalaus nakymaan (display only)
+--------------------------------------------------
+Iso upotettu kuva skaalataan tekstinakyman leveyteen
+kuvasuhde sailytteen, jos se on nakymaa leveampi.
+Pienet kuvat naytetaan sellaisinaan. Skaalaus on vain
+nayttamista varten: dokumenttiin tallennettu alkuperainen
+pixbuf (PixInfo.pixbuf) ei muutu, joten tallennus ja
+"Save picture" -vienti kayttavat alkuperaislaatuista kuvaa.
+Ikkunan koon muuttuessa nakyvan solmun kuvat skaalataan
+uudelleen 250 ms viiveella (debounce); korvaus tehdaan
+samoilla offseteilla, undo-/edited-signaalit estettyina,
+kursori/valinta ja modified-tila sailyvat. Jos nakyman
+leveytta ei viela tiedeta (kaynnistys), kuvaa ei skaalata;
+seuraava solmun naytto tai ikkunan koon muutos skaalaa.
+Huom: leikepoydalle kopioitu kuva on naytossa oleva
+skaalattu kopio, ei alkuperainen.
+
+Muokatut tiedostot:
+- src/TextView.h/.cpp: GetAvailableTextWidth (visible
+  rect miinus marginaalit), GetDisplayPictureWidth,
+  InsertPixbuf (skaalaa kopion, unref lisayksen jalkeen;
+  buffer pitaa oman viitteensa). size-allocate-signaali.
+- src/callbacks.cpp/.h: kaikki kuvanlisaykset
+  InsertPixbufin kautta; textview_size_allocate +
+  pic_rescale_timer uudelleenskaalaukseen.
+- src/DocActionPix.cpp: kuvan lisays ja redo
+  InsertPixbufin kautta (dialogin oma kokovalinta
+  sailytetaan tallennettavana kokona kuten ennen).
+
+Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-
+kirjastoja). Skaalausmatematiikka testattu harnessilla
+(iso/pieni/tasan sopiva, tuntematon leveys, hyvin
+matala/korkea kuva). Ensimmäinen käännös Petrin
+koneella: make -j$(nproc).
+
+16.12.2026 Oikeinkirjoituksen tarkistus (enchant)
+--------------------------------------------------
+Uudet tiedostot:
+- src/SpellCheck.h/.cpp: tarkistus enchant-kirjastolla
+  (libenchant-2). Vaarin kirjoitetut sanat alleviivataan
+  punaisella aaltoviivalla (PANGO_UNDERLINE_ERROR).
+  Tarkistus ajetaan 400 ms viiveella muutoksen jalkeen
+  (debounce), vain nykyisen solmun teksti. Oikealla
+  napilla kontekstivalikon ylalaidassa enintaan 8
+  korjausehdotusta; valinta korvaa sanan (undo toimii,
+  begin/end_user_action).
+  Sananpilkonta: aakkoset myos a/o-umlaut ja a-rengas,
+  heittomerkki/valiviiva sanan sisalla sailyy. Ohitetaan
+  numeron sisaltavat sanat, URL-osat (://, piste- ja
+  kauttaviivaosat) ja yksikirjaimiset sanat.
+  Kieli: LC_ALL/LANG (esim. fi_FI), sitten kieliosa (fi),
+  sitten en_US/en. Jos sanakirjaa ei loydy, naytetaan
+  viesti ja valinta perutaan; jos kaytetaan varakielta,
+  siita ilmoitetaan. Suomen sanakirja paketeista
+  libenchant-2-voikko + voikko-fi (Debianissa ei ole
+  hunspell-fi-pakettia).
+
+Muokatut tiedostot:
+- Makefile: enchant-2 tunnistetaan pkg-configilla;
+  loytyessa LIBS += enchant-2 ja -DHAVE_ENCHANT.
+  Ilman enchantia käännös onnistuu, ominaisuus ja
+  valikkokohta jaavat pois. Ei updatesrcia/config.h-
+  mutointia. SpellCheck.o OBJS-listaan ja käännössääntö.
+- src/MainWnd.cpp: View-valikkoon "_Spellcheck"
+  (HAVE_ENCHANT), spellcheck_init, INI-asetuksen
+  Display/SpellCheck palautus (oletus pois).
+- src/callbacks.cpp/.h: on_spellcheck_activate
+  (tallentaa INIin, sanakirjan puuttuessa peruu valinnan),
+  set_spellcheck_activated, ehdotukset populate-popupissa.
+
+Käyttö: View > Spellcheck. Asetus tallentuu INIin.
+
+Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-
+kirjastoja). Sananpilkonta testattu erillisella
+harnessilla oikeasta koodista: suomen aakkoset,
+URL-osat, numerosanat, don't, tyhja teksti.
+Ensimmäinen oikea käännös Petrin koneella:
+make -j$(nproc). Koneella enchant 2.8.2 ja vain en_US-
+sanakirja, joten suomen teksti tarkistuu englanniksi
+kunnes libenchant-2-voikko + voikko-fi asennetaan;
+ ohjelma ilmoittaa tasta.
+
+16.12.2026 Vain GtkTextView, updatesrc poistettu
+------------------------------------------------
+Petrin päätös: tarjotaan vain GtkTextView-reitti.
+Gtksourceview-valinta poistettu kokonaan koodista, ei vain
+kytketty pois. Samalla poistettu make updatesrc -vaihe,
+joka muokkasi config.h:ta sedilla joka käännöksessä ja
+aiheutti kilpailutilanteen rinnakkaiskäännöksessä.
+
+Poistettu:
+- src/config.h: HAVE_GTKSOURCEVIEW-haara includeineen ja
+  HAVE_GNOME_VFS-maaritelma. Jaljelle jaivat ehdoitta
+  GtkTextView/GtkTextBuffer-makrot, INSTALL_PREFIX=/usr ja
+  DOC_DIR_PATH=/usr/share/doc/notecase/ kiinteina.
+- Kaikki HAVE_GTKSOURCEVIEW-lohkot: TextView.cpp/.h
+  (SetSourceLanguage, gtk_source_view_get_buffer-apuri),
+  callbacks.cpp/.h (on_show_line_numbers_activate,
+  lahdekielen paivitykset), MainWnd.cpp ("Line numbers"
+  -valikkokohta ja signaali), NodePropertiesDlg.cpp/.h
+  ("Source Language:" -valikko solmun ominaisuuksissa).
+- Kaikki HAVE_GNOME_VFS-lohkot: main.cpp (init/shutdown,
+  includet), _unx/ExecuteFile.cpp (GnomeVFS-namespace,
+  Open()-funktion VFS-haara). Jaljelle jai mime.types/
+  mailcap-pohjainen haara, joka oli kaytossa Trixiessa.
+- Makefile: gtksourceview- ja gnome-vfs-autodetect,
+  LIBS-lisaykset, updatesrc-kohde kokonaan ja sen
+  riippuvuudet (bin/notecase, pack, packdos, ipk, weexpc,
+  .PHONY). x11 sailytetty LIBSissa. Pelkka
+  "make -j$(nproc)" puhtaasta puusta riittaa; käännös ei
+  enaa muokkaa lahdetiedostoja.
+- Makefile.orig (patchin jaama) poistettu.
+
+Kayttoliittymasta poistui: syntaksivaritys, solmun
+"Source Language" -valinta ja View-valikon "Line numbers".
+Naista mikään ei ollut kaytossa Petrin koneella, koska
+gtksourceview-2.0 puuttuu, joten nakyva toiminta ei muutu.
+Solmun lahdekielikentta sailytettiin dokumenttimuodossa
+(NoteNode, HTML-viennin lang-attribuutti), joten vanhat
+dokumentit aukeavat ja kentta sailyy ominaisuuksia
+muokattaessa, sita ei vain nayteta eika muokata.
+
+Riveja poistettu nettona 467 (src 372, Makefile 95).
+Tarkistus: grep -rniE 'gtksourceview|GtkSource|
+HAVE_GTKSOURCEVIEW|HAVE_GNOME_VFS|gnome-vfs|updatesrc'
+src Makefile ei anna tuloksia. Koko puussa maininnat
+jaivat vain docs/help.ncd:n muutoslokiin seka vanhoihin
+Windows-projektitiedostoihin NoteCase.vcproj ja
+NoteCase.dsp, joita Linux-käännös ei kayta.
+
+Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-
+kirjastoja). Diffit tarkistettu tiedostoittain; poistot
+ovat pelkkia aiemmin pois kytkettyja lohkoja ja
+else-haarat (GtkTextView, mime.types/mailcap) sailytettiin
+sellaisinaan. "make -n" nayttaa käännöskomennot ilman
+updatesrcia; sen libz.a-cp-virhe on kuivaharjoittelun
+sivuvaikutus (alikäännöstä ei ajeta -n:lla), ei taman
+muutoksen aiheuttama. Ensimmäinen oikea käännös Petrin
+koneella: make -j$(nproc) suoraan, ilman updatesrcia.
+
+16.12.2026 Markdown- ja OPML-export
+-----------------------------------
+Uudet tiedostot:
+- src/lib/FormatIOMarkdown.h/.cpp: Markdown-vienti (vain kirjoitus).
+  Otsikko puun syvyyden mukaan (# .. ######, syvemmät lihavoituna),
+  solmun teksti kappaleena, rivinvaihdot säilyvät, rivin alun '#'
+  escapetetaan (\#). UTF-8 sellaisenaan. Load ei tuettu.
+- src/lib/FormatIOOpml.h/.cpp: OPML 2.0 -vienti (vain kirjoitus).
+  <outline text="otsikko" _note="teksti"> sisäkkäin puun mukaan,
+  XML-escapetus (& < > " rivinvaihto, tab), UTF-8-julistus.
+  Tyhjä teksti: _note jätetään pois. Load ei tuettu.
+
+Muokatut tiedostot:
+- src/lib/NoteDocument.h: FORMAT_MARKDOWN=10, FORMAT_OPML=11.
+- src/lib/NoteDocument.cpp: includet, .md/.opml-tunnistus
+  GetFormatFromFileName:ssä, Save-haarat uusille formaateille.
+- src/FileExportDlg.h: m_formats[6] -> [8].
+- src/FileExportDlg.cpp: formaattilistaan "Markdown file (*.md)" ja
+  "OPML file (*.opml)" ennen Standalone executablea (indeksi 5->7),
+  GetFormatCode-tapaukset 5/6/7. Samalla korjattu INI-rajatarkistus
+  (> -> >=), joka salli taulukon ulkopuolisen indeksin.
+  HUOM: vanha INI-arvo TargetFormat=5 tarkoitti ennen executablea,
+  nyt Markdownia; valinta pitää tehdä kerran uudelleen dialogissa.
+- Makefile: FormatIOMarkdown.o ja FormatIOOpml.o OBJS-listaan ja
+  käännössäännöt FormatIOTxt:n mallilla.
+
+Käyttö: File > Export, formaattilistasta Markdown tai OPML.
+Vientitapa (haara/solmu/koko dokumentti), tiedostonimen
+päätteen pakotus ja onnistumis-/virhepalaute toimivat kuten
+HTML/txt-viennissä, koska sama dialogi ja tallennuspolku.
+
+Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-kirjastoja).
+Escapetusfunktiot testattu erillisellä harnessilla oikeasta
+lähdekoodista irrotettuna (#-escapetus, &<>" , rivinvaihto, tab,
+tyhjä merkkijono). OPML-sisäkkäisyyslogiikka tarkistettu
+peilaamalla algoritmi ja validoimalla tulos XML-parserilla
+(tyhjä, yksi solmu, haarautuminen, 8 tason syvyys).
+Ensimmäinen oikea käännös ja vientitesti Petrin koneella.
+
+Aiemmat muutokset (16.12.2026, ks. tutkimus-raportti.txt):
+- Barryn OE-patchit 01 (gcc44) ja 02 (gtksourceview-versio).
+- ExecuteFile.cpp: mutable GList* m_handle, return *this.
+- Makefile: x11 linkitykseen.
+- Rivitys oletuksena päällä, GTK_WRAP_WORD_CHAR.

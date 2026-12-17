@@ -113,7 +113,7 @@ void NodePropertiesDlg::Create()
 	FormatTime(m_nModified, strTxt);
 	gtk_label_set_text(GTK_LABEL(label_modified), strTxt.c_str());
 
-	//fill source language combo (code node marker: none/bash/c)
+	//fill source language combo (syntax highlighting: none/bash/c)
 	GtkWidget *cbo_lang = lookup_widget(m_pDialog, "combobox_language");
 	gtk_combo_box_append_text(GTK_COMBO_BOX(cbo_lang), _("None"));
 	gtk_combo_box_append_text(GTK_COMBO_BOX(cbo_lang), "Bash");

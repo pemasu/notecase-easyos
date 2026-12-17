@@ -1156,7 +1156,7 @@ void FormatIO_HTML::WriteLevel(DocumentIterator &it, IOProcess &file, int nParen
 				file.WriteString("-->\n");
 			}
 
-			//write note source language (code node marker)
+			//write note syntax highlighting language
 			if(!node.GetSourceLanguage().empty()){
 				std::string strLang = node.GetSourceLanguage();
 				HTMLParser::EscapeChars(strLang);

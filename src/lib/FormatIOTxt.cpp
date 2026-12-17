@@ -256,7 +256,7 @@ int FormatIO_Txt::Load(const char *szFile, NoteDocument &doc)
 
 	if(bSource)
 	{
-		//source must be valid UTF-8 for the editor
+		//source must be valid UTF-8 for the editor/highlighter
 		if(!TxtIsValidUtf8(strContent))
 			return DOC_LOAD_FORMAT_ERROR;
 

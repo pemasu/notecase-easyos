@@ -37,7 +37,7 @@
 #include <errno.h>
 #include "lib/NoteDocument.h"
 #include "SpellCheck.h"
-#include "LineNumbers.h"
+#include "SyntaxHighlight.h"
 #include "lib/DocumentIterator.h"
 #include "lib/FilePath.h"
 #include "lib/TextSearch.h"
@@ -82,8 +82,6 @@
 #include "lib/HtmlParser.h"
 #include <stdlib.h>
 #include <math.h>
-#include <map>
-#include <vector>
 
 #ifdef _NOKIA_MAEMO
  #include "../res/text_bold.xpm"
@@ -153,11 +151,6 @@ gboolean indent_new_line_timer(gpointer data);
 gboolean autosave_timer(gpointer data);
 gboolean enc_unload_timer(gpointer data);
 gboolean clear_formatting_timer(gpointer data);
-//coalesced 0ms timers: at most one pending each, so repeated
-//inserts / node switches cannot queue a pile of refreshes
-static guint g_nClearFmtTimer = 0;
-static guint g_nIndentTimer = 0;
-static int g_nClearFmtNodeIdx = -1;
 void calc_word_count(const gchar *szText, int &nWords, int &nLines, int &nCharacters);
 void export_document(const NoteDocument &document, int nExportMode, const std::string &strExportFile, const std::string &strPostProcessScript, const std::string &strCSS, int nEmbedCSS = -1, bool bCheckOverwrite = true, bool bExportLinked = false, int nFormat = FORMAT_NONE, int nExportBranchIdx=-1);
 std::string calc_node_info(int nIdx);
@@ -1152,22 +1145,7 @@ void on_tree_row_click (GtkTreeView *treeview, gpointer user_data)
 		g_text.SetEditable(true);
 	RefreshMainTitle();
 
-	//margin colour depends on whether a node is selected:
-	//queue one redraw here, not from the expose handler
-	GtkWidget *margin1 = lookup_widget(window1, "margin1");
-	if(margin1) gtk_widget_queue_draw(margin1);
-	GtkWidget *margin2 = lookup_widget(window1, "margin2");
-	if(margin2) gtk_widget_queue_draw(margin2);
-
 	restart_enc_unload_timer();
-}
-
-// True for node source languages that mark a code node
-// (bash/sh/shell/c); code nodes are not spellchecked.
-static bool IsCodeLanguage(const std::string& strName)
-{
-	return strName == "bash" || strName == "sh" ||
-	       strName == "shell" || strName == "c";
 }
 
 void RefreshTextFormat(NoteNode &node, bool bAddPictures, int nFrom, int nTo)
@@ -1220,100 +1198,99 @@ void RefreshTextFormat(NoteNode &node, bool bAddPictures, int nFrom, int nTo)
 	g_signal_handlers_unblock_by_func(buffer1, (void *)on_textview_edited, 0);
 
 	//re-apply formatting to the text
-	//Named tags are reused: creating a fresh anonymous tag for
-	//every format segment on every node switch grew the buffer
-	//tag table without bound (remove_all_tags only unapplies
-	//tags, it does not destroy them), so switching between
-	//formatted nodes got slower and slower.
-	//The matching end tag for each begin tag is found in one
-	//backward pass instead of rescanning the list forward for
-	//every begin tag (quadratic in the number of segments).
 	int nFmtCount = node.m_lstTxtFmt.size();
-	std::vector<int> lstEndIdx(nFmtCount, -1);
-	{
-		std::map<int,int> mapNextEnd; //format tag -> next index
-		for(int k=nFmtCount-1; k>=0; k--){
-			int nEndTag = FmtInfoList::CalcFormatEndTag(node.m_lstTxtFmt[k].nFormatTag);
-			if(nEndTag >= 0){
-				std::map<int,int>::iterator it = mapNextEnd.find(nEndTag);
-				if(it != mapNextEnd.end())
-					lstEndIdx[k] = it->second;
-			}
-			mapNextEnd[node.m_lstTxtFmt[k].nFormatTag] = k;
-		}
-	}
-	GtkTextTagTable *tagTable = gtk_text_buffer_get_tag_table(buffer1);
 	for(i=0; i<nFmtCount; i++)
 	{
-		int nEndIdx = lstEndIdx[i];
-		if(nEndIdx > 0)
+		int nEndTag = FmtInfoList::CalcFormatEndTag(node.m_lstTxtFmt[i].nFormatTag);
+		if(nEndTag >= 0)
 		{
-			int nOffsetFrom = node.m_lstTxtFmt[i].nOffset;
-			int nOffsetTo   = node.m_lstTxtFmt[nEndIdx].nOffset;
+			int nEndIdx = -1;
+			for(int j=i+1; j<nFmtCount; j++){
+				if(node.m_lstTxtFmt[j].nFormatTag == nEndTag){
+					nEndIdx = j; break;
+				}
+			}
 
-			if(nFrom<0 || LinkInfoList::RangesOverlap(nOffsetFrom, nOffsetTo, nFrom, nTo))
+			if(nEndIdx > 0)
 			{
-				GtkTextIter cursIter, boundIter;
-				gtk_text_buffer_get_iter_at_offset(buffer1, &cursIter, nOffsetFrom);
-				gtk_text_buffer_get_iter_at_offset(buffer1, &boundIter, nOffsetTo);
+				int nOffsetFrom = node.m_lstTxtFmt[i].nOffset;
+				int nOffsetTo   = node.m_lstTxtFmt[nEndIdx].nOffset;
 
-				GtkTextTag *tag = NULL;
-				if(FMT_BOLD_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
+				if(nFrom<0 || LinkInfoList::RangesOverlap(nOffsetFrom, nOffsetTo, nFrom, nTo))
 				{
-					tag = gtk_text_tag_table_lookup(tagTable, "boldtag");
-					if(!tag)
-						tag = gtk_text_buffer_create_tag(buffer1, "boldtag",
-							"weight", PANGO_WEIGHT_BOLD, NULL);
+					//get the iterators
+					GtkTextIter cursIter, boundIter;
+					gtk_text_buffer_get_iter_at_offset(buffer1, &cursIter, nOffsetFrom);
+					gtk_text_buffer_get_iter_at_offset(buffer1, &boundIter, nOffsetTo);
+
+					if(FMT_BOLD_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
+					{
+						//"boldtag"
+						GtkTextTag *tag = gtk_text_buffer_create_tag (buffer1, NULL,
+								"weight", PANGO_WEIGHT_BOLD,
+								NULL);
+						gtk_text_buffer_apply_tag(buffer1, tag, &cursIter, &boundIter);
+					}
+					else if(FMT_ITALIC_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
+					{
+						//"italictag"
+						GtkTextTag *tag = gtk_text_buffer_create_tag (buffer1, NULL,
+								"style", PANGO_STYLE_ITALIC,
+								NULL);
+						gtk_text_buffer_apply_tag(buffer1, tag, &cursIter, &boundIter);
+					}
+					else if(FMT_UNDERLINE_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
+					{
+						//"underlinetag"
+						GtkTextTag *tag = gtk_text_buffer_create_tag (buffer1, NULL,
+								"underline", PANGO_UNDERLINE_SINGLE,
+								NULL);
+						gtk_text_buffer_apply_tag(buffer1, tag, &cursIter, &boundIter);
+					}
+					else if(FMT_TXT_COLOR_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
+					{
+						char szBuffer[200];
+						sprintf(szBuffer, "#%04x%04x%04x",
+							node.m_lstTxtFmt[i].color.red,
+							node.m_lstTxtFmt[i].color.green,
+							node.m_lstTxtFmt[i].color.blue);
+
+						//"colortag"
+						GtkTextTag *tag = gtk_text_buffer_create_tag (buffer1, NULL,
+								"foreground", szBuffer,
+								NULL);
+						gtk_text_buffer_apply_tag(buffer1, tag, &cursIter, &boundIter);
+					}
+					else if (FMT_STRIKE_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
+					{
+						//"strikethroughtag"
+						GtkTextTag *tag = gtk_text_buffer_create_tag (buffer1, NULL,
+								"strikethrough", TRUE,
+								NULL);
+						gtk_text_buffer_apply_tag(buffer1, tag, &cursIter, &boundIter);
+					}
+					else if(FMT_TXT_BKG_COLOR_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
+					{
+						char szBuffer[200];
+						sprintf(szBuffer, "#%04x%04x%04x",
+							node.m_lstTxtFmt[i].color.red,
+							node.m_lstTxtFmt[i].color.green,
+							node.m_lstTxtFmt[i].color.blue);
+
+						//"colortag"
+						GtkTextTag *tag = gtk_text_buffer_create_tag (buffer1, NULL,
+								"background", szBuffer,
+								NULL);
+						gtk_text_buffer_apply_tag(buffer1, tag, &cursIter, &boundIter);
+					}
 				}
-				else if(FMT_ITALIC_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
-				{
-					tag = gtk_text_tag_table_lookup(tagTable, "italictag");
-					if(!tag)
-						tag = gtk_text_buffer_create_tag(buffer1, "italictag",
-							"style", PANGO_STYLE_ITALIC, NULL);
-				}
-				else if(FMT_UNDERLINE_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
-				{
-					tag = gtk_text_tag_table_lookup(tagTable, "underlinetag");
-					if(!tag)
-						tag = gtk_text_buffer_create_tag(buffer1, "underlinetag",
-							"underline", PANGO_UNDERLINE_SINGLE, NULL);
-				}
-				else if(FMT_TXT_COLOR_BEGIN == node.m_lstTxtFmt[i].nFormatTag ||
-				        FMT_TXT_BKG_COLOR_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
-				{
-					char szBuffer[200];
-					sprintf(szBuffer, "#%04x%04x%04x",
-						node.m_lstTxtFmt[i].color.red,
-						node.m_lstTxtFmt[i].color.green,
-						node.m_lstTxtFmt[i].color.blue);
-					//one named tag per colour, reused across switches
-					char szName[220];
-					sprintf(szName, "%s%s",
-						(FMT_TXT_COLOR_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
-							? "colortag" : "bkgcolortag", szBuffer);
-					tag = gtk_text_tag_table_lookup(tagTable, szName);
-					if(!tag)
-						tag = gtk_text_buffer_create_tag(buffer1, szName,
-							(FMT_TXT_COLOR_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
-								? "foreground" : "background", szBuffer, NULL);
-				}
-				else if(FMT_STRIKE_BEGIN == node.m_lstTxtFmt[i].nFormatTag)
-				{
-					tag = gtk_text_tag_table_lookup(tagTable, "strikethroughtag");
-					if(!tag)
-						tag = gtk_text_buffer_create_tag(buffer1, "strikethroughtag",
-							"strikethrough", TRUE, NULL);
-				}
-				if(tag)
-					gtk_text_buffer_apply_tag(buffer1, tag, &cursIter, &boundIter);
 			}
 		}
 	}
 
-	//Code notes are not spellchecked (script words are not
-	//natural language); plain notes are rechecked.
-	spellcheck_set_code_node(IsCodeLanguage(node.GetSourceLanguage()));
+	//syntax highlighting for Bash/C code notes (display only);
+	//remove_all_tags above also removed the syntax tags
+	syntax_set_language(SyntaxLangFromName(node.GetSourceLanguage()));
 }
 
 bool save_file(const char *filename, bool bRememberPath, bool bAutosave, const char *szPassword)
@@ -2771,6 +2748,7 @@ void on_wrap_activate (GtkMenuItem *menuitem, gpointer user_data)
 	restart_enc_unload_timer();
 }
 
+#ifdef HAVE_ENCHANT
 void set_spellcheck_activated(bool bActivate)
 {
 	GtkWidget *spell1 = lookup_widget(window1, "spellcheck1");
@@ -2791,21 +2769,7 @@ void on_spellcheck_activate (GtkMenuItem *menuitem, gpointer user_data)
 	g_objIni.SetValue("Display", "SpellCheck", bActive ? 1 : 0);
 	restart_enc_unload_timer();
 }
-
-void set_line_numbers_activated(bool bActivate)
-{
-	GtkWidget *lines1 = lookup_widget(window1, "linenumbers1");
-	if(lines1 && gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(lines1)) != (bActivate ? TRUE : FALSE))
-		gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(lines1), bActivate ? TRUE : FALSE);
-}
-
-void on_line_numbers_activate (GtkMenuItem *menuitem, gpointer user_data)
-{
-	bool bActive = gtk_check_menu_item_get_active(GTK_CHECK_MENU_ITEM(menuitem));
-	linenumbers_set_enabled(bActive);
-	g_objIni.SetValue("Display", "LineNumbers", bActive ? 1 : 0);
-	restart_enc_unload_timer();
-}
+#endif
 
 void on_show_node_titlebar_activate	(GtkMenuItem *menuitem, gpointer user_data)
 {
@@ -3122,9 +3086,7 @@ void on_insert_text (GtkTextBuffer *textbuffer, GtkTextIter *arg1, gchar *arg2, 
 
 	g_nPasteOffset = nOffset;
 	g_nPasteLen	= g_utf8_strlen(arg2, -1);
-	g_nClearFmtNodeIdx = nIdx;
-	if(!g_nClearFmtTimer)
-		g_nClearFmtTimer = g_timeout_add (0, clear_formatting_timer, NULL);
+	g_timeout_add (0, clear_formatting_timer, NULL);
 
 	DocAction *pCurAction = dynamic_cast<DocAction *>(g_undoManager.GetCurrentAction());
 
@@ -3230,8 +3192,7 @@ void on_insert_text (GtkTextBuffer *textbuffer, GtkTextIter *arg1, gchar *arg2, 
 
 	//indenting support
 	if(nCharsAdded > 0 && arg2[0] == '\n'){
-		if(!g_nIndentTimer)
-			g_nIndentTimer = g_timeout_add (0, indent_new_line_timer, NULL);
+		g_timeout_add (0, indent_new_line_timer, NULL);
 	}
 }
 
@@ -4001,14 +3962,13 @@ void on_menu_node_properties (GtkMenuItem *menuitem, gpointer user_data)
 			dlg.RefreshKeywords();
 			node.SetKeywords(dlg.m_strKeywords.c_str());
 
-			//set source language (code node marker: none/bash/c,
-			//code nodes are not spellchecked)
+			//set source language (syntax highlighting: none/bash/c)
 			if(node.GetSourceLanguage() != dlg.m_strSourceLanguage){
 				node.SetSourceLanguage(dlg.m_strSourceLanguage.c_str());
 				g_doc.SetModified(true);
 				RefreshMainTitle();
 				if(nIdx == g_doc.m_nActiveNodeIdx)
-					spellcheck_set_code_node(IsCodeLanguage(node.GetSourceLanguage()));
+					syntax_set_language(SyntaxLangFromName(node.GetSourceLanguage()));
 			}
 
 			//set/refresh gui for the "finished" state
@@ -5296,8 +5256,10 @@ void on_textview_populate_popup(GtkWidget *widget, GtkMenu *menu, void *user_dat
 			g_signal_connect (GTK_OBJECT (pix1), "activate", G_CALLBACK(on_save_picture_activate), (gpointer)nPicIdx);
 		}
 
+#ifdef HAVE_ENCHANT
 		if(!g_doc.IsReadOnly())
 			spellcheck_populate_popup(widget, menu, nPosOffset);
+#endif
 		if(!g_doc.IsReadOnly())
 		{
 			//get selected text
@@ -6466,11 +6428,8 @@ void edit_node_title(int nSelFrom, int nSelLen, const char *szTitle)
 
 gboolean clear_formatting_timer(gpointer data)
 {
-	g_nClearFmtTimer = 0;
-	//only for paste operation; skip if the user already switched
-	//to another node (the paste range belongs to the old node)
-	if(!g_bIgnorePaste && g_nClearFmtNodeIdx == g_doc.m_nActiveNodeIdx &&
-	   g_doc.m_nActiveNodeIdx >= 0){
+	//only for paste operation
+	if(!g_bIgnorePaste){
 		//fix: remove all formatting from the pasted content
 		//(else people would have false impression that formatting can be copied)
 		//TOFIX -> only for edited part (not entire node) -> would be faster
@@ -6682,15 +6641,10 @@ gboolean textview_expose_event_cb (GtkWidget *widget, GdkEventExpose *event, gpo
 		cairo_destroy (cr);
 	}
 
-	//NOTE: do not queue margin redraws from here. Every text
-	//expose queued both margins, and the margin expose handler
-	//hid/showed the bottom margin depending on the horizontal
-	//scrollbar, which changed the allocation, which queued a
-	//new text expose: a self-sustaining expose/allocation cycle
-	//that froze the window (grey, unresponsive), in particular
-	//when switching between nodes whose line lengths toggle
-	//the horizontal scrollbar (long script lines). Margins are
-	//queued once per node switch in on_tree_row_click instead.
+	GtkWidget *margin1   = lookup_widget(window1, "margin1");
+	gtk_widget_queue_draw(margin1);
+	GtkWidget *margin2   = lookup_widget(window1, "margin2");
+	gtk_widget_queue_draw(margin2);
 #endif
 
 	return FALSE;	// propagate
@@ -6700,10 +6654,23 @@ gboolean textview_expose_event_cb (GtkWidget *widget, GdkEventExpose *event, gpo
 gboolean textview1_expose_event_cb (GtkWidget *widget, GdkEventExpose *event, gpointer data)
 {
 #if GTK_CHECK_VERSION(2,10,0) //new API
-	//NOTE: never hide/show the margin from its own expose
-	//handler (see textview_expose_event_cb): visibility changes
-	//inside expose feed back into allocation and expose and
-	//can freeze the window. The bottom margin stays visible.
+	//dynamically show/hide bottom margin widget based on whether the horz. scollbar is visible
+	//(if visible, bottom margin would look strange - positioned below the scrollbar)
+	GtkWidget* margin2 = lookup_widget(window1, "margin2");
+	if(margin2 == widget)
+	{
+		GtkWidget* scrolledwindow2 = lookup_widget(window1, "scrolledwindow2");
+		GtkWidget* horzscrollbar = gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(scrolledwindow2));
+		if(GTK_WIDGET_VISIBLE(horzscrollbar))
+			gtk_widget_hide(margin2);
+	}
+	else{
+		GtkWidget* scrolledwindow2 = lookup_widget(window1, "scrolledwindow2");
+		GtkWidget* horzscrollbar = gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(scrolledwindow2));
+		if(!GTK_WIDGET_VISIBLE(horzscrollbar))
+			gtk_widget_show(margin2);
+	}
+
 	cairo_t *cr = gdk_cairo_create (event->window);
 	gdk_cairo_region (cr, event->region);
 	cairo_clip (cr);
@@ -6755,7 +6722,6 @@ int get_view_mode()
 
 gboolean indent_new_line_timer(gpointer data)
 {
-	g_nIndentTimer = 0;
 	//insert as many tabs at the start of the current line
 	//as the number of tabs at the start of the previous line
 	int nIdx = GetSelectedNodeIdx();

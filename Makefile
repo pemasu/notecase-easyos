@@ -241,7 +241,7 @@ OBJS= $(OBJ)/main.o $(OBJ)/support.o $(OBJ)/callbacks.o $(OBJ)/interface.o $(OBJ
  $(OBJ)/IOLayerEnc.o $(OBJ)/File64.o $(OBJ)/FormatIOEncHtml.o $(OBJ)/FormatIOHtml.o \
  $(OBJ)/FormatIOGjots2.o $(OBJ)/HtmlParser.o $(OBJ)/NoteDocument.o $(OBJ)/FormatIOBase.o \
  $(OBJ)/NoteNode.o $(OBJ)/SHA1.o $(OBJ)/PortableTrayIcon.o $(OBJ)/Base64.o\
- $(OBJ)/SingleInstance.o $(OBJ)/TreeView.o $(OBJ)/TextView.o $(OBJ)/SpellCheck.o $(OBJ)/LineNumbers.o $(OBJ)/MainWnd.o \
+ $(OBJ)/SingleInstance.o $(OBJ)/TreeView.o $(OBJ)/TextView.o $(OBJ)/SpellCheck.o $(OBJ)/SyntaxHighlight.o $(OBJ)/MainWnd.o \
  $(OBJ)/FormatIOStickyNotes.o $(OBJ)/NodePropertiesDlg.o $(OBJ)/debug.o \
  $(OBJ)/IOProcess.o $(OBJ)/IOLayerZlib.o $(OBJ)/IOLayerFile64.o $(OBJ)/IOLayerBase.o \
  $(OBJ)/IOLayerRedirect.o $(OBJ)/FileExportDlg.o $(OBJ)/FormatIOTxt.o $(OBJ)/FormatIOMarkdown.o $(OBJ)/FormatIOOpml.o $(OBJ)/FindReplaceDlg.o \
@@ -265,9 +265,13 @@ GUIPATH=./src
 
 LIBS=gtk+-2.0 glib-2.0 gthread-2.0 x11
 
-#spellchecking loads libenchant-2 with dlopen at run time:
-#no enchant headers or library needed to build or to start,
-#spellcheck activates when libenchant-2 is installed
+#optional spellchecking via enchant (compiled out if not found)
+HAVE_ENCHANT=$(shell pkg-config --exists enchant-2 2>/dev/null && echo 1)
+ifneq ($(HAVE_ENCHANT),)
+ LIBS += enchant-2
+ CFLAGS += -DHAVE_ENCHANT
+ FLAGS += -DHAVE_ENCHANT
+endif
 
 ifeq ($(NOKIA_MAEMO_BUILD),1)
  LIBS += hildon-libs hildon-fm libosso 
@@ -433,8 +437,8 @@ $(OBJ)/TextView.o: $(GUIPATH)/TextView.cpp $(GUIPATH)/TextView.h
 $(OBJ)/SpellCheck.o: $(GUIPATH)/SpellCheck.cpp $(GUIPATH)/SpellCheck.h
 	$(CC) $(FLAGS) -c $(GUIPATH)/SpellCheck.cpp -o $(OBJ)/SpellCheck.o  $(GTKCFLAGS)
 
-$(OBJ)/LineNumbers.o: $(GUIPATH)/LineNumbers.cpp $(GUIPATH)/LineNumbers.h
-	$(CC) $(FLAGS) -c $(GUIPATH)/LineNumbers.cpp -o $(OBJ)/LineNumbers.o  $(GTKCFLAGS)
+$(OBJ)/SyntaxHighlight.o: $(GUIPATH)/SyntaxHighlight.cpp $(GUIPATH)/SyntaxHighlight.h
+	$(CC) $(FLAGS) -c $(GUIPATH)/SyntaxHighlight.cpp -o $(OBJ)/SyntaxHighlight.o  $(GTKCFLAGS)
 
 $(OBJ)/MainWnd.o: $(GUIPATH)/MainWnd.cpp $(GUIPATH)/MainWnd.h
 	$(CC) $(FLAGS) -c $(GUIPATH)/MainWnd.cpp -o $(OBJ)/MainWnd.o  $(GTKCFLAGS)

@@ -451,15 +451,8 @@ void TextView::SetTextUnderlined(int nStart, int nEnd)
 	char szColor[30];
 	sprintf (szColor, "#%04x%04x%04x", g_linkColor.red, g_linkColor.green, g_linkColor.blue);
 
-	//one named link tag, reused: a fresh anonymous tag per link
-	//per node switch grew the tag table without bound. The
-	//colour is refreshed in case the link colour setting changed.
-	GtkTextTag *tag = gtk_text_tag_table_lookup(
-		gtk_text_buffer_get_tag_table(buffer1), "linktag");
-	if(tag)
-		g_object_set(G_OBJECT(tag), "foreground", szColor, NULL);
-	else
-		tag = gtk_text_buffer_create_tag (buffer1, "linktag",
+	//"linktag"
+	GtkTextTag *tag = gtk_text_buffer_create_tag (buffer1, NULL,
 			"foreground", szColor,
 			"underline", PANGO_UNDERLINE_SINGLE,
 			"underline-set", TRUE,
