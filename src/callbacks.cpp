@@ -2063,32 +2063,77 @@ void on_menu_import (GtkMenuItem *menuitem, gpointer user_data)
 	restart_enc_unload_timer();
 }
 
+// Export work deferred to an idle callback: the export dialog must
+// be destroyed and the main window repainted before the (possibly
+// slow) HTML save starts. Running the save synchronously inside the
+// menu callback left the dialog area as an unpainted grey box and,
+// together with the margin expose feedback (see
+// textview_expose_event_cb), could leave the whole window grey and
+// stuck even though the PDF conversion itself succeeded.
+struct ExportRequest {
+	int nExportMode;
+	std::string strExportFile;
+	std::string strPostExportScript;
+	std::string strCSS;
+	int nFormat;
+	bool bExportLinked;
+};
+
+static bool g_bExportRunning = false;
+
+static gboolean export_idle_cb(gpointer data)
+{
+	ExportRequest *pReq = (ExportRequest *)data;
+
+	//repaint the area the dialog covered before doing heavy work
+	if(window1)
+		gtk_widget_queue_draw(window1);
+
+	export_document(g_doc, pReq->nExportMode, pReq->strExportFile,
+		pReq->strPostExportScript, pReq->strCSS,
+		-1 /* read from ini*/, true, pReq->bExportLinked, pReq->nFormat);
+	g_lstRecursiveExportStack.clear();
+
+	delete pReq;
+	g_bExportRunning = false;
+
+	if(window1)
+		gtk_widget_queue_draw(window1);
+
+	restart_enc_unload_timer();
+	return FALSE;	//one-shot
+}
+
 void on_menu_export (GtkMenuItem *menuitem, gpointer user_data)
 {
 	g_objCrashLog.AddMsg("ACTION: Export\n");
+
+	if(g_bExportRunning)
+		return;	//an export is already pending/running
 
 	FileExportDlg dlgExp;
 	if(GTK_RESPONSE_OK != dlgExp.ShowModal())
 		return;
 
-	//fetch export details
-	int nExportMode  = dlgExp.GetExportMode();	//0-(cur) branch, 1-curent node only, 2-all document
-	std::string strExportFile = dlgExp.GetExportFile();
-	std::string strPostExportScript = dlgExp.GetPostExportScript();
-	std::string strCSS;
-	bool bUseCSS = dlgExp.GetHtmlExportCSS(strCSS);
+	//fetch export details (copies: the dialog is destroyed below)
+	ExportRequest *pReq = new ExportRequest;
+	pReq->nExportMode  = dlgExp.GetExportMode();	//0-(cur) branch, 1-curent node only, 2-all document
+	pReq->strExportFile = dlgExp.GetExportFile();
+	pReq->strPostExportScript = dlgExp.GetPostExportScript();
+	bool bUseCSS = dlgExp.GetHtmlExportCSS(pReq->strCSS);
 	if(!bUseCSS)
-		strCSS = "";
-	int nFormat = dlgExp.GetFormatCode();
-
-	bool bExportLinked = dlgExp.GetExportLinked();
+		pReq->strCSS = "";
+	pReq->nFormat = dlgExp.GetFormatCode();
+	pReq->bExportLinked = dlgExp.GetExportLinked();
 
 	dlgExp.Destroy();
 
-	export_document(g_doc, nExportMode, strExportFile, strPostExportScript, strCSS, -1 /* read from ini*/, true, bExportLinked, nFormat);
-	g_lstRecursiveExportStack.clear();
-
-	restart_enc_unload_timer();
+	//let the dialog area repaint first; GTK redraws run at a
+	//higher priority than a default idle callback
+	g_bExportRunning = true;
+	if(window1)
+		gtk_widget_queue_draw(window1);
+	g_idle_add(export_idle_cb, pReq);
 }
 
 void export_document(const NoteDocument &document, int nExportMode, const std::string &strExportFile, const std::string &strPostProcessScript, const std::string &strCSS, int nEmbedCSS, bool bCheckOverwrite, bool bExportLinked, int nFormat, int nExportBranchIdx)
@@ -2361,13 +2406,48 @@ void export_document(const NoteDocument &document, int nExportMode, const std::s
 
 	if(strPostProcessScript.size()>0){
 		TRACE("Call post-processing script: %s\n", strPostProcessScript.c_str());
-		std::string strCommand;
-		strCommand  = strPostProcessScript;
-		strCommand += " \"";
-		strCommand += strLocaleFile;
-		strCommand += "\"";
-		gboolean bOK;
-		bOK = g_spawn_command_line_async(strCommand.c_str(), NULL);
+		//Spawn with an argv array, never through a shell command
+		//line: no quoting surprises, and the child is fully
+		//detached from our stdio. The script itself backgrounds
+		//the conversion, so this returns at once and the main
+		//loop stays free. A legacy INI entry that is a whole
+		//command line (not an executable path) still goes
+		//through the old command-line spawn.
+		GError *pError = NULL;
+		gboolean bOK = FALSE;
+		if(0 == access(strPostProcessScript.c_str(), 0)){
+			gchar *argv[3];
+			argv[0] = (gchar *)strPostProcessScript.c_str();
+			argv[1] = (gchar *)strLocaleFile.c_str();
+			argv[2] = NULL;
+			bOK = g_spawn_async(NULL, argv, NULL,
+				G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &pError);
+		}
+		else{
+			std::string strCommand;
+			strCommand  = strPostProcessScript;
+			strCommand += " \"";
+			strCommand += strLocaleFile;
+			strCommand += "\"";
+			bOK = g_spawn_command_line_async(strCommand.c_str(), &pError);
+		}
+		if(!bOK){
+			char szBuffer[2000];
+		#ifdef HAVE_SNPRINTF
+			snprintf(szBuffer, sizeof(szBuffer),
+				_("Failed to start post-export script %s: %s"),
+				strPostProcessScript.c_str(),
+				pError ? pError->message : _("unknown error"));
+		#else
+			sprintf(szBuffer,
+				_("Failed to start post-export script %s: %s"),
+				strPostProcessScript.c_str(),
+				pError ? pError->message : _("unknown error"));
+		#endif
+			gtkMessageBox(szBuffer, GTK_BUTTONS_OK, GTK_MESSAGE_ERROR);
+		}
+		if(pError)
+			g_error_free(pError);
 	}
 
 	TRACE("Export done!\n");
@@ -3115,6 +3195,31 @@ void textview_size_allocate(GtkWidget *widget, GtkAllocation *allocation, gpoint
 {
 	if(!allocation || allocation->width <= 0)
 		return;
+
+	//Bottom margin: hide it while the horizontal scrollbar is
+	//visible (it would sit oddly below the scrollbar). This used
+	//to be done in the margin expose handler, which fed back
+	//into allocation/expose and could loop. Here it only runs
+	//on allocation and only when the scrollbar state changes;
+	//toggling the 5px margin changes height, not width, so it
+	//cannot retrigger itself.
+	{
+		static int nLastHScrollVisible = -1;
+		GtkWidget *margin2 = lookup_widget(window1, "margin2");
+		GtkWidget *scrolledwindow2 = lookup_widget(window1, "scrolledwindow2");
+		if(margin2 && scrolledwindow2){
+			GtkWidget *horzscrollbar = gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(scrolledwindow2));
+			int nVisible = (horzscrollbar && GTK_WIDGET_VISIBLE(horzscrollbar)) ? 1 : 0;
+			if(nVisible != nLastHScrollVisible){
+				nLastHScrollVisible = nVisible;
+				if(nVisible)
+					gtk_widget_hide(margin2);
+				else
+					gtk_widget_show(margin2);
+			}
+		}
+	}
+
 	if(allocation->width == g_nPicRescaleLastWidth)
 		return;
 	g_nPicRescaleLastWidth = allocation->width;
@@ -6859,10 +6964,25 @@ gboolean textview_expose_event_cb (GtkWidget *widget, GdkEventExpose *event, gpo
 		cairo_destroy (cr);
 	}
 
-	GtkWidget *margin1   = lookup_widget(window1, "margin1");
-	gtk_widget_queue_draw(margin1);
-	GtkWidget *margin2   = lookup_widget(window1, "margin2");
-	gtk_widget_queue_draw(margin2);
+	//Do NOT queue margin redraws on every textview expose: the
+	//margin expose handler used to show/hide margin2, which
+	//changed the allocation, which exposed the textview again --
+	//an expose feedback loop that could leave the window grey
+	//and stuck (seen after PDF export, when the export dialog
+	//area was repainted). The margins repaint on their own
+	//expose (redraw-on-allocate); they only need a redraw when
+	//the grey "no node selected" state actually changes.
+	static int nLastGreyState = -1;
+	int nGreyState = (nIdx < 0) ? 1 : 0;
+	if(nGreyState != nLastGreyState){
+		nLastGreyState = nGreyState;
+		GtkWidget *margin1   = lookup_widget(window1, "margin1");
+		if(margin1)
+			gtk_widget_queue_draw(margin1);
+		GtkWidget *margin2   = lookup_widget(window1, "margin2");
+		if(margin2)
+			gtk_widget_queue_draw(margin2);
+	}
 #endif
 
 	return FALSE;	// propagate
@@ -6872,23 +6992,13 @@ gboolean textview_expose_event_cb (GtkWidget *widget, GdkEventExpose *event, gpo
 gboolean textview1_expose_event_cb (GtkWidget *widget, GdkEventExpose *event, gpointer data)
 {
 #if GTK_CHECK_VERSION(2,10,0) //new API
-	//dynamically show/hide bottom margin widget based on whether the horz. scollbar is visible
-	//(if visible, bottom margin would look strange - positioned below the scrollbar)
-	GtkWidget* margin2 = lookup_widget(window1, "margin2");
-	if(margin2 == widget)
-	{
-		GtkWidget* scrolledwindow2 = lookup_widget(window1, "scrolledwindow2");
-		GtkWidget* horzscrollbar = gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(scrolledwindow2));
-		if(GTK_WIDGET_VISIBLE(horzscrollbar))
-			gtk_widget_hide(margin2);
-	}
-	else{
-		GtkWidget* scrolledwindow2 = lookup_widget(window1, "scrolledwindow2");
-		GtkWidget* horzscrollbar = gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(scrolledwindow2));
-		if(!GTK_WIDGET_VISIBLE(horzscrollbar))
-			gtk_widget_show(margin2);
-	}
-
+	//Never show/hide widgets from an expose handler: hiding or
+	//showing margin2 here changed the vbox allocation, which
+	//exposed the textview, whose expose queued the margins
+	//again -- a feedback loop that could spin the main loop
+	//and leave the window grey/stuck. The bottom margin is now
+	//shown/hidden from textview_size_allocate instead, only
+	//when the horizontal scrollbar state actually changes.
 	cairo_t *cr = gdk_cairo_create (event->window);
 	gdk_cairo_region (cr, event->region);
 	cairo_clip (cr);

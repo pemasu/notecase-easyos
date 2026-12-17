@@ -145,6 +145,74 @@ MainWindow::~MainWindow()
 {
 }
 
+// Menu highlight: the EasyOS theme engine paints the prelight row
+// itself and ignores rc bg colours (two rc attempts: white text on
+// a light row, then no visible row at all). So do not fight it over
+// the background. Force only the prelight text to black (readable on
+// the theme's grey row) and draw a dark blue frame around the
+// prelight item ourselves in an expose-after handler, which runs
+// after the theme has painted. The frame follows the mouse whatever
+// the engine does. No state is kept and nothing is queued, so this
+// cannot feed back into expose handling.
+static gboolean menu_item_expose_after(GtkWidget *widget, GdkEventExpose *event, gpointer data)
+{
+	(void)event; (void)data;
+	if(GTK_STATE_PRELIGHT != GTK_WIDGET_STATE(widget))
+		return FALSE;
+	if(!GTK_WIDGET_DRAWABLE(widget) || NULL == widget->window)
+		return FALSE;
+	GdkGC *gc = gdk_gc_new(widget->window);
+	GdkColor color = { 0, 0x2020, 0x4A4A, 0x8787 };	// #204a87
+	gdk_gc_set_rgb_fg_color(gc, &color);
+	gdk_gc_set_line_attributes(gc, 2, GDK_LINE_SOLID, GDK_CAP_BUTT, GDK_JOIN_MITER);
+	gdk_draw_rectangle(widget->window, gc, FALSE,
+		widget->allocation.x + 1, widget->allocation.y + 1,
+		widget->allocation.width - 3, widget->allocation.height - 3);
+	g_object_unref(gc);
+	return FALSE;
+}
+
+static void install_menu_highlight(GtkWidget *widget)
+{
+	if(NULL == widget)
+		return;
+	if(GTK_IS_MENU_ITEM(widget))
+	{
+		if(NULL == g_object_get_data(G_OBJECT(widget), "notecase-menu-highlight"))
+		{
+			g_object_set_data(G_OBJECT(widget), "notecase-menu-highlight", (gpointer)1);
+			g_signal_connect_after(G_OBJECT(widget), "expose-event",
+				G_CALLBACK(menu_item_expose_after), NULL);
+		}
+		GtkWidget *submenu = gtk_menu_item_get_submenu(GTK_MENU_ITEM(widget));
+		if(NULL != submenu)
+			install_menu_highlight(submenu);
+	}
+	if(GTK_IS_CONTAINER(widget))
+	{
+		GList *children = gtk_container_get_children(GTK_CONTAINER(widget));
+		for(GList *it = children; NULL != it; it = it->next)
+			install_menu_highlight(GTK_WIDGET(it->data));
+		g_list_free(children);
+	}
+}
+
+static void install_menu_highlight_style()
+{
+	// Black prelight/selected text only; backgrounds stay with the
+	// theme. Combo popups are tree views, hence text[SELECTED].
+	static const char rc[] =
+		"style \"notecase-menu-fg\"\n"
+		"{\n"
+		"fg[PRELIGHT] = \"#000000\"\n"
+		"text[SELECTED] = \"#000000\"\n"
+		"}\n"
+		"widget_class \"*GtkMenuItem*\" style : highest \"notecase-menu-fg\"\n"
+		"widget_class \"*GtkTreeView*\" style : highest \"notecase-menu-fg\"\n";
+	gtk_rc_parse_string(rc);
+}
+
+
 void MainWindow::Create()
 {
 	g_shortcuts.Load();
@@ -573,6 +641,9 @@ GtkWidget* MainWindow::create_main_win ()
 
 	create_menu(GTK_WIDGET(window1), menubar1, accel_group);
 
+	install_menu_highlight_style();
+	install_menu_highlight(menubar1);
+
 	// create toolbar
 	toolbar1 = create_toolbar();
 
@@ -654,7 +725,7 @@ GtkWidget* MainWindow::create_main_win ()
 		margin2 = gtk_label_new ("");
 		gtk_widget_show (margin2);
 		gtk_widget_set_size_request(margin2, -1, 5);
-		gtk_widget_set_app_paintable (margin1, TRUE);
+		gtk_widget_set_app_paintable (margin2, TRUE);
 		gtk_widget_set_redraw_on_allocate (margin2, TRUE);
 		gtk_box_pack_start (GTK_BOX (vbox2), margin2, FALSE, FALSE, 0);
 		g_signal_connect (G_OBJECT (margin2), "expose_event", G_CALLBACK(textview1_expose_event_cb), NULL);

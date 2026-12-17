@@ -88,7 +88,7 @@ FileDialog::FileDialog(bool bOpen, bool bOnlyFolders, bool bExpand, const char *
 	gtk_table_attach (GTK_TABLE (table1), label6, 0, 1, 2, 3, (GtkAttachOptions) (GTK_FILL), (GtkAttachOptions) (0), 0, 0);
 	gtk_misc_set_alignment (GTK_MISC (label6), 0, 0.5);
 
-	m_pFormatsCombo = gtk_combo_box_new_text ();
+	m_pFormatsCombo = nc_combo_box_new_text();
 	gtk_widget_show (m_pFormatsCombo);
 	gtk_table_attach (GTK_TABLE (table1), m_pFormatsCombo, 1, 2, 2, 3, (GtkAttachOptions) (GTK_EXPAND|GTK_FILL), (GtkAttachOptions) (GTK_FILL), 0, 0);
 	g_signal_connect(m_pFormatsCombo, "changed", G_CALLBACK (on_format_combo_selected), this);

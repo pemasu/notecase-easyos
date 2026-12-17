@@ -133,7 +133,7 @@ GtkWidget* PixPropertiesDlg::create_node_properties_dialog ()
 		(GtkAttachOptions) (0), 2, 2);
 	gtk_misc_set_alignment (GTK_MISC (label26), 0, 0.5);
 
-	comboboxentry2 = gtk_combo_box_new_text ();
+	comboboxentry2 = nc_combo_box_new_text();
 	gtk_widget_show (comboboxentry2);
 	gtk_table_attach (GTK_TABLE (table4), comboboxentry2, 1, 2, 2, 3,
 		(GtkAttachOptions) (GTK_EXPAND | GTK_FILL),

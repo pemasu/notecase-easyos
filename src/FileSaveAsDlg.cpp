@@ -252,7 +252,7 @@ GtkWidget* FileSaveAsDlg::create_file_export_dialog (GtkWidget* parent)
 		(GtkAttachOptions) (0), 0, 0);
 	gtk_misc_set_alignment (GTK_MISC (label25), 0, 0.5);
 
-	combobox2 = gtk_combo_box_new_text ();
+	combobox2 = nc_combo_box_new_text();
 	gtk_widget_show (combobox2);
 	gtk_table_attach (GTK_TABLE (table7), combobox2, 1, 2, 2, 3,
 		(GtkAttachOptions) (GTK_FILL),

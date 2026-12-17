@@ -87,7 +87,7 @@ GtkWidget* create_find_dialog (GtkWidget* parent)
 		(GtkAttachOptions) (0), 0, 0);
 	gtk_misc_set_alignment (GTK_MISC (label10), 0, 0.5);
 
-	comboboxentry3 = gtk_combo_box_new_text ();
+	comboboxentry3 = nc_combo_box_new_text();
 	gtk_widget_show (comboboxentry3);
 	gtk_table_attach (GTK_TABLE (table2), comboboxentry3, 1, 2, 1, 2,
 		(GtkAttachOptions) (GTK_EXPAND | GTK_FILL),

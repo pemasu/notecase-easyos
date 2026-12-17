@@ -601,6 +601,7 @@ install: $(BIN)/notecase$(EXE) poinstall
 	install -d -m 755 $(DESTDIR)$(datadir)/mime/packages/
 	install -d -m 755 $(DESTDIR)$(datadir)/pixmaps/
 	$(INSTALL) -m 755 $(BIN)/notecase$(EXE) "$(DESTDIR)$(bindir)/notecase$(EXE)"
+	$(INSTALL) -m 755 tools/notecase-html-to-pdf.sh "$(DESTDIR)$(bindir)/notecase-html-to-pdf.sh"
 	$(INSTALL) -m 644 docs/help.ncd "$(DESTDIR)$(docdir)/notecase/help.ncd"
 	$(INSTALL) -m 644 docs/notecase.xml "$(DESTDIR)$(datadir)/mime/packages/notecase.xml"
 	$(Q)if [ -n "$(NOKIA_MAEMO_BUILD)" ]; then \
@@ -627,6 +628,7 @@ uninstall:	pouninstall
 		rm -f  "$(DESTDIR)$(datadir)/applications/notecase.desktop"; \
 	fi;
 	rm -f  "$(DESTDIR)$(bindir)/notecase$(EXE)"
+	rm -f  "$(DESTDIR)$(bindir)/notecase-html-to-pdf.sh"
 	rm -f  "$(DESTDIR)$(datadir)/pixmaps/notecase.xpm"
 	rm -rf "$(DESTDIR)$(datadir)/doc/notecase"
 	@echo done uninstalling

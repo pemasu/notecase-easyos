@@ -1007,7 +1007,7 @@ GtkWidget* OptionsDialog::create_options_dialog (GtkWidget* parent)
 	gtk_table_attach (GTK_TABLE (table1), label8, 0, 1, 1, 2, (GtkAttachOptions) (GTK_FILL), (GtkAttachOptions) (0), 2, 0);
 	gtk_misc_set_alignment (GTK_MISC (label8), 0, 0.5);
 
-	comboboxentry1 = gtk_combo_box_new_text ();
+	comboboxentry1 = nc_combo_box_new_text();
 	gtk_widget_show (comboboxentry1);
 	gtk_table_attach (GTK_TABLE (table1), comboboxentry1, 1, 3, 1, 2, (GtkAttachOptions) (GTK_FILL), (GtkAttachOptions) (GTK_FILL), 0, 1);
 
@@ -1016,7 +1016,7 @@ GtkWidget* OptionsDialog::create_options_dialog (GtkWidget* parent)
 	gtk_table_attach (GTK_TABLE (table1), label25, 0, 1, 2, 3, (GtkAttachOptions) (GTK_FILL), (GtkAttachOptions) (0), 2, 0);
 	gtk_misc_set_alignment (GTK_MISC (label25), 0, 0.5);
 
-	comboboxentry2  = gtk_combo_box_new_text ();
+	comboboxentry2  = nc_combo_box_new_text();
 	gtk_widget_show (comboboxentry2);
 	gtk_table_attach (GTK_TABLE (table1), comboboxentry2, 1, 3, 2, 3, (GtkAttachOptions) (0), (GtkAttachOptions) (0), 0, 1);
 
@@ -1212,7 +1212,7 @@ GtkWidget* OptionsDialog::create_options_dialog (GtkWidget* parent)
 	gtk_radio_button_set_group (GTK_RADIO_BUTTON (radio_ico_custom), radio_ico_none_group);
 	radio_ico_none_group = gtk_radio_button_get_group (GTK_RADIO_BUTTON (radio_ico_custom));
 
-	comboboxentry12 = gtk_combo_box_new_text ();
+	comboboxentry12 = nc_combo_box_new_text();
 	gtk_widget_show (comboboxentry12);
 	gtk_table_attach (GTK_TABLE (table6), comboboxentry12, 1, 3, 2, 3,
 		(GtkAttachOptions) (GTK_FILL),

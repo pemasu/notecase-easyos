@@ -46,3 +46,194 @@ lookup_widget                          (GtkWidget       *widget,
     g_warning ("Widget not found: %s", widget_name);
   return found_widget;
 }
+
+/*
+ * Combo popup highlight, painted by the renderer itself.
+ *
+ * A GtkComboBox popup is a GtkTreeView, not a GtkMenu, so the
+ * menu frame in MainWnd.cpp does not reach it: the EasyOS theme
+ * engine paints the selected row white there (white box in
+ * Export > File format), and rc bg colours are ignored (two rc
+ * attempts made menus worse). This GtkCellRendererText subclass
+ * therefore draws the highlight in its render vfunc, after the
+ * theme has painted the row and before the text is drawn:
+ * light blue #a8c8ec fill over the whole row, dark blue
+ * #204a87 frame around it (same frame as the menus), black
+ * text. A frame alone is not enough: if the theme's white
+ * selected-row colour stayed, the text would still be white
+ * on white and unreadable. The parent renderer is therefore
+ * called with SELECTED/PRELIT stripped and with black
+ * foreground + light blue background forced, so the theme
+ * cannot pick its white selected text colour; the frame is
+ * drawn again after the text. Nothing is queued and no state
+ * is kept, so this cannot feed back into expose handling.
+ */
+typedef struct _NcCellRendererText      NcCellRendererText;
+typedef struct _NcCellRendererTextClass NcCellRendererTextClass;
+
+struct _NcCellRendererText
+{
+  GtkCellRendererText parent;
+};
+
+struct _NcCellRendererTextClass
+{
+  GtkCellRendererTextClass parent_class;
+};
+
+static gpointer nc_cell_renderer_text_parent_class = NULL;
+
+static void
+nc_cell_renderer_text_render (GtkCellRenderer      *cell,
+                              GdkDrawable          *window,
+                              GtkWidget            *widget,
+                              GdkRectangle         *background_area,
+                              GdkRectangle         *cell_area,
+                              GdkRectangle         *expose_area,
+                              GtkCellRendererState  flags)
+{
+  gboolean sensitive = (NULL == widget) || GTK_WIDGET_SENSITIVE (widget);
+  gboolean highlighted = sensitive &&
+    (0 != (flags & (GTK_CELL_RENDERER_SELECTED |
+                    GTK_CELL_RENDERER_PRELIT)));
+  GtkCellRendererState parent_flags = flags;
+  GdkRectangle area = { 0, 0, 0, 0 };
+  gboolean have_area = FALSE;
+
+  if (NULL != background_area && NULL != cell_area)
+    {
+      gdk_rectangle_union (background_area, cell_area, &area);
+      have_area = TRUE;
+    }
+  else if (NULL != background_area)
+    {
+      area = *background_area;
+      have_area = TRUE;
+    }
+  else if (NULL != cell_area)
+    {
+      area = *cell_area;
+      have_area = TRUE;
+    }
+  if (area.width <= 0 || area.height <= 0)
+    have_area = FALSE;
+
+  /* Force black text on our own light blue background for the
+   * highlighted row. Strip SELECTED/PRELIT for the parent call:
+   * GtkCellRendererText otherwise lets the theme choose the
+   * selected/prelight text colour (white in the EasyOS theme),
+   * which would leave white text on the row even with a frame
+   * around it. With the flags stripped the parent renders in
+   * the normal state and must use the forced foreground.
+   * An insensitive combo keeps the theme's greyed text. */
+  if (highlighted)
+    parent_flags = (GtkCellRendererState)
+      (flags & ~(GTK_CELL_RENDERER_SELECTED |
+                 GTK_CELL_RENDERER_PRELIT));
+  g_object_set (cell,
+                "foreground", "#000000",
+                "foreground-set", sensitive,
+                "background", "#a8c8ec",
+                "background-set", highlighted,
+                NULL);
+
+  /* Fill the whole row before the text is drawn, covering the
+   * theme's white selected-row painting. */
+  if (highlighted && NULL != window && have_area)
+    {
+      GdkGC *gc = gdk_gc_new (window);
+      GdkColor fill = { 0, 0xA8A8, 0xC8C8, 0xECEC }; /* #a8c8ec */
+
+      gdk_gc_set_rgb_fg_color (gc, &fill);
+      gdk_draw_rectangle (window, gc, TRUE,
+                          area.x, area.y, area.width, area.height);
+      g_object_unref (gc);
+    }
+
+  GTK_CELL_RENDERER_CLASS (nc_cell_renderer_text_parent_class)->render
+    (cell, window, widget, background_area, cell_area, expose_area,
+     parent_flags);
+
+  /* Frame after the text, so neither the theme nor the parent
+   * renderer can paint over it. */
+  if (highlighted && NULL != window && have_area &&
+      area.width > 2 && area.height > 2)
+    {
+      GdkGC *gc = gdk_gc_new (window);
+      GdkColor frame = { 0, 0x2020, 0x4A4A, 0x8787 }; /* #204a87 */
+
+      gdk_gc_set_rgb_fg_color (gc, &frame);
+      gdk_gc_set_line_attributes (gc, 2, GDK_LINE_SOLID,
+                                  GDK_CAP_BUTT, GDK_JOIN_MITER);
+      gdk_draw_rectangle (window, gc, FALSE,
+                          area.x + 1, area.y + 1,
+                          area.width - 3, area.height - 3);
+      g_object_unref (gc);
+    }
+
+  /* Do not leak the highlight background into the next row or
+   * into size requests; it is set again on every render. */
+  g_object_set (cell, "background-set", FALSE, NULL);
+}
+
+static void
+nc_cell_renderer_text_class_init (gpointer g_class, gpointer class_data)
+{
+  GtkCellRendererClass *cell_class = GTK_CELL_RENDERER_CLASS (g_class);
+  (void) class_data;
+  nc_cell_renderer_text_parent_class = g_type_class_peek_parent (g_class);
+  cell_class->render = nc_cell_renderer_text_render;
+}
+
+static GType
+nc_cell_renderer_text_get_type (void)
+{
+  static GType type = 0;
+  if (0 == type)
+    {
+      static const GTypeInfo info =
+        {
+          sizeof (NcCellRendererTextClass),
+          NULL, NULL,
+          nc_cell_renderer_text_class_init,
+          NULL, NULL,
+          sizeof (NcCellRendererText),
+          0, NULL, NULL
+        };
+      type = g_type_register_static (GTK_TYPE_CELL_RENDERER_TEXT,
+                                     "NcCellRendererText", &info,
+                                     (GTypeFlags) 0);
+    }
+  return type;
+}
+
+GtkCellRenderer*
+nc_cell_renderer_text_new (void)
+{
+  GtkCellRenderer *renderer = GTK_CELL_RENDERER
+    (g_object_new (nc_cell_renderer_text_get_type (), NULL));
+  g_object_set (renderer,
+                "foreground", "#000000",
+                "foreground-set", TRUE,
+                "background", "#a8c8ec",
+                "background-set", FALSE,
+                NULL);
+  return renderer;
+}
+
+GtkWidget*
+nc_combo_box_new_text (void)
+{
+  GtkWidget *combo = gtk_combo_box_new_text ();
+  GtkCellRenderer *renderer = nc_cell_renderer_text_new ();
+
+  /* Replace the stock renderer; the popup tree view shares the
+   * combo's cell renderers, so the highlight above applies in
+   * the popup list as well as in the closed combo. Column 0 is
+   * the text column of a gtk_combo_box_new_text() model. */
+  gtk_cell_layout_clear (GTK_CELL_LAYOUT (combo));
+  gtk_cell_layout_pack_start (GTK_CELL_LAYOUT (combo), renderer, TRUE);
+  gtk_cell_layout_add_attribute (GTK_CELL_LAYOUT (combo), renderer,
+                                 "text", 0);
+  return combo;
+}

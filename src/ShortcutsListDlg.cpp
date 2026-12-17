@@ -128,7 +128,7 @@ GtkWidget* ShortcutsListDlg::create_dialog (GtkWidget* parent)
 	gtk_box_pack_start (GTK_BOX (hbox3), label33, FALSE, TRUE, 2);
 	gtk_misc_set_alignment (GTK_MISC (label33), 0, 0.5);
 
-	combobox4 = gtk_combo_box_new_text ();
+	combobox4 = nc_combo_box_new_text();
 	gtk_widget_show (combobox4);
 	gtk_box_pack_start (GTK_BOX (hbox3), combobox4, TRUE, TRUE, 2);
 	gtk_combo_box_append_text(GTK_COMBO_BOX(combobox4), _("Global"));

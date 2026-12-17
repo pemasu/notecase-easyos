@@ -78,7 +78,14 @@ void ProgressDlg::DoCreateWindow()
 		msgbox = gtk_window_new (GTK_WINDOW_TOPLEVEL); //TOFIX support for buttons?
 
 		gtk_window_set_title (GTK_WINDOW (msgbox), _("Info"));
-		gtk_window_set_modal (GTK_WINDOW (msgbox), TRUE);
+		//Modal only when there is a Cancel button to click
+		//(search). A modal "Saving file" window created from a
+		//timer while the save pumps the main loop (RunLoop)
+		//grabs the main window; destroying it from the
+		//destructor could leave the grab/repaint state behind
+		//as a grey, stuck main window (seen in PDF export).
+		//Plain progress info needs no grab.
+		gtk_window_set_modal (GTK_WINDOW (msgbox), m_bCancelBtn ? TRUE : FALSE);
 		gtk_window_set_skip_pager_hint (GTK_WINDOW (msgbox), TRUE);
 		gtk_window_set_type_hint (GTK_WINDOW (msgbox), GDK_WINDOW_TYPE_HINT_DIALOG);
 	#ifndef _WIN32  //TOFIX API is buggy on Win32 (kills modal dialog state)
@@ -150,6 +157,9 @@ void ProgressDlg::Close()
 			gtk_widget_destroy (m_pDialog);
 			m_pDialog = NULL;
 			g_wndProgressDlg = NULL;
+			//repaint the area the progress window covered
+			if(m_pParent)
+				gtk_widget_queue_draw (m_pParent);
 		}
 	}
 }

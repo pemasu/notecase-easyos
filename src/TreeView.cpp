@@ -40,6 +40,46 @@ void on_dnd_row_inserted (GtkTreeModel *treemodel, GtkTreePath *arg1, GtkTreeIte
 void on_dnd_begin (GtkWidget *view, GdkDragContext *context, gpointer data);
 void on_dnd_end (GtkWidget *view, GdkDragContext *context, gpointer data);
 
+// The text renderer's foreground comes from the model (black, or
+// blue for a link node) with foreground-set=TRUE, which overrides
+// the style's text[SELECTED] colour. A selected row gets black
+// text on a light blue cell background set here on the renderer
+// itself, so it is readable whatever the theme engine paints.
+// (Menu highlight colours are left to the theme: two rc-style
+// attempts in main.cpp made menus worse -- white text on a light
+// row, then no visible highlight at all -- and were removed.)
+// Unselected rows keep their model colour and no cell background. Runs only
+// while a visible row is being drawn, no expose handling.
+static void tree_cell_foreground_func(GtkTreeViewColumn *column,
+				      GtkCellRenderer *renderer,
+				      GtkTreeModel *model,
+				      GtkTreeIter *iter,
+				      gpointer user_data)
+{
+	(void)column;
+	GtkTreeView *treeview = GTK_TREE_VIEW(user_data);
+	GtkTreeSelection *selection = gtk_tree_view_get_selection(treeview);
+	if(NULL != selection && gtk_tree_selection_iter_is_selected(selection, iter))
+	{
+		static GdkColor black = { 0, 0, 0, 0 };
+		static GdkColor selbg = { 0, 0xA8A8, 0xC8C8, 0xECEC };
+		g_object_set(renderer, "foreground-gdk", &black,
+			     "cell-background-gdk", &selbg,
+			     "cell-background-set", TRUE, (char *)NULL);
+	}
+	else
+	{
+		GdkColor *color = NULL;
+		gtk_tree_model_get(model, iter, STORE_IDX_COLOR, &color, -1);
+		g_object_set(renderer, "cell-background-set", FALSE, (char *)NULL);
+		if(NULL != color)
+		{
+			g_object_set(renderer, "foreground-gdk", color, (char *)NULL);
+			gdk_color_free(color);
+		}
+	}
+}
+
 TreeView::TreeView()
 {
 	m_pWidget = NULL;
@@ -106,6 +146,8 @@ void TreeView::Create()
 			"underline",      STORE_IDX_UNDERLINE,
 			"foreground-gdk", STORE_IDX_COLOR,
 			(char *)NULL);
+	gtk_tree_view_column_set_cell_data_func(column, renderer,
+			tree_cell_foreground_func, treeview1, NULL);
 
 	g_signal_connect(renderer, "edited", (GCallback) cell_edited_callback, this);
 	g_signal_connect(renderer, "editing-started", (GCallback) cell_edited_start_callback, this);

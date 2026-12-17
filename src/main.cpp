@@ -328,6 +328,97 @@ void lock_process_memory()
 #endif
 #endif
 
+#ifndef _WIN32
+// "Convert to PDF" post-export default (EasyOS): the script is
+// installed with the package to /usr/bin/, and the INI
+// entry pointing to it is created here at startup, so deleting
+// ~/.notecase/notecase.ini does not lose PDF export. The entry
+// always points at the hardcoded installed path, even when
+// running from a build tree where tools/ also has the script:
+// a build-tree path in the INI would break as soon as the tree
+// is deleted. A user's own post-export setting is never
+// overwritten; only a stale default entry (title "Convert to
+// PDF", script no longer there) is repointed, and a completely
+// empty first entry is filled in.
+#define PDF_SCRIPT_PATH "/usr/bin/notecase-html-to-pdf.sh"
+
+static bool PdfScriptExecutable(const std::string &strPath)
+{
+	return !strPath.empty() && 0 == access(strPath.c_str(), X_OK);
+}
+
+static void EnsureExportDefaults()
+{
+	bool bChanged = false;
+
+	int nNumScripts = 0;
+	bool bHasCount = g_objIni.GetValue("Export", "PostExportCount", nNumScripts, 0);
+	if(!bHasCount || nNumScripts < 1)
+	{
+		//no post-export setting: create the PDF default, keeping
+		//any orphan Title_1/Script_1 the user may already have
+		//as long as the script it points to still exists
+		std::string strTitle, strScript;
+		g_objIni.GetValue("Export", "PostExportTitle_1", strTitle, "");
+		g_objIni.GetValue("Export", "PostExportScript_1", strScript, "");
+		if(strTitle.empty())
+			g_objIni.SetValue("Export", "PostExportTitle_1", "Convert to PDF");
+		if(strScript.empty() || !PdfScriptExecutable(strScript))
+			g_objIni.SetValue("Export", "PostExportScript_1", PDF_SCRIPT_PATH);
+		g_objIni.SetValue("Export", "PostExportCount", 1);
+		bChanged = true;
+	}
+	else
+	{
+		//user has post-export scripts: leave them alone, except
+		//repointing our own default entry if its script vanished
+		//(e.g. /root/notecase-html-to-pdf.sh removed after the
+		//.pet installed /usr/bin/...) and filling in a first
+		//entry that was left completely empty
+		int nCheck = (nNumScripts > 100) ? 100 : nNumScripts;
+		for(int j=0; j<nCheck; j++)
+		{
+			char szKey[100];
+			std::string strTitle, strScript;
+			sprintf(szKey, "PostExportTitle_%d", j+1);
+			g_objIni.GetValue("Export", szKey, strTitle, "");
+			sprintf(szKey, "PostExportScript_%d", j+1);
+			g_objIni.GetValue("Export", szKey, strScript, "");
+			if(0 == j && strTitle.empty() && strScript.empty()){
+				g_objIni.SetValue("Export", "PostExportTitle_1", "Convert to PDF");
+				g_objIni.SetValue("Export", "PostExportScript_1", PDF_SCRIPT_PATH);
+				bChanged = true;
+				break;
+			}
+			if("Convert to PDF" == strTitle && !PdfScriptExecutable(strScript)
+			   && PDF_SCRIPT_PATH != strScript){
+				g_objIni.SetValue("Export", szKey, PDF_SCRIPT_PATH);
+				bChanged = true;
+				break;
+			}
+		}
+	}
+
+	//embedded CSS makes the exported HTML self-contained for the
+	//PDF conversion; only a default, an explicit 0 stays 0
+	if(!g_objIni.KeyExists("Export", "EmbedCSS")){
+		g_objIni.SetValue("Export", "EmbedCSS", 1);
+		bChanged = true;
+	}
+
+	if(bChanged){
+		//save immediately, before anything else can overwrite
+		//the INI, and say so on stderr: this line also proves
+		//the running binary is the new one, not an older
+		//installed copy, and shows which INI file was written
+		if(g_objIni.Save())
+			fprintf(stderr, "NoteCase: Convert to PDF post-export default written to %s\n", GetIniFile());
+		else
+			fprintf(stderr, "NoteCase: WARNING: could not write Convert to PDF post-export default to %s\n", GetIniFile());
+	}
+}
+#endif
+
 int main (int argc, char *argv[])
 {
 #ifndef _WIN32
@@ -410,6 +501,10 @@ int main (int argc, char *argv[])
 	//check startup options
 	g_objIni.Load(GetIniFile());
 
+#ifndef _WIN32
+	EnsureExportDefaults();	//"Convert to PDF" post-export + EmbedCSS defaults
+#endif
+
 #ifndef WIN32
 #ifndef _OSX_BUILD
 	bool bLockMemory = false;
@@ -435,6 +530,7 @@ int main (int argc, char *argv[])
 	gdk_threads_enter();
 
 	gtk_init (&argc, &argv);
+	fprintf(stderr, "NoteCase: combo-highlight build 2026-12-17d\n");
 
 	bool bAllowSingleInst = false;
 	g_objIni.GetValue("Startup", "AllowSingleInstance", bAllowSingleInst);

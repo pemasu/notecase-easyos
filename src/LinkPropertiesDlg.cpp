@@ -99,7 +99,7 @@ GtkWidget* LinkPropertiesDlg::create_link_wizard ()
 		(GtkAttachOptions) (0), 0, 0);
 	gtk_misc_set_alignment (GTK_MISC (label30), 0, 0.5);
 
-	combobox3 = gtk_combo_box_new_text ();
+	combobox3 = nc_combo_box_new_text();
 	gtk_widget_show (combobox3);
 	gtk_table_attach (GTK_TABLE (table8), combobox3, 1, 2, 1, 2,
 		(GtkAttachOptions) (GTK_FILL),
@@ -151,7 +151,7 @@ GtkWidget* LinkPropertiesDlg::create_link_wizard ()
 		(GtkAttachOptions) (GTK_EXPAND|GTK_FILL|GTK_SHRINK),
 		(GtkAttachOptions) (0), 0, 0);
 
-	GtkCellRenderer *text_renderer = gtk_cell_renderer_text_new ();
+	GtkCellRenderer *text_renderer = nc_cell_renderer_text_new();
 	gtk_cell_layout_pack_start (GTK_CELL_LAYOUT(combobox4), text_renderer, TRUE);
 	gtk_cell_layout_add_attribute (GTK_CELL_LAYOUT(combobox4), text_renderer, "text", 0);
 

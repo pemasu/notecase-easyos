@@ -461,7 +461,7 @@ GtkWidget* NodePropertiesDlg::create_node_properties_dialog ()
 	gtk_widget_show (table6);
 	gtk_box_pack_start (GTK_BOX (hbox3), table6, TRUE, TRUE, 5);
 
-	comboboxentry2 = gtk_combo_box_new_text ();
+	comboboxentry2 = nc_combo_box_new_text();
 	gtk_widget_show (comboboxentry2);
 	gtk_table_attach (GTK_TABLE (table6), comboboxentry2, 1, 2, 1, 2,
 		(GtkAttachOptions) (GTK_FILL),
@@ -518,7 +518,7 @@ GtkWidget* NodePropertiesDlg::create_node_properties_dialog ()
 		(GtkAttachOptions) (0), 0, 0);
 	gtk_misc_set_alignment (GTK_MISC (label_language), 0, 0.5);
 
-	combobox_language = gtk_combo_box_new_text ();
+	combobox_language = nc_combo_box_new_text();
 	gtk_widget_show (combobox_language);
 	gtk_table_attach (GTK_TABLE (table4), combobox_language, 1, 2, 7, 8,
 		(GtkAttachOptions) (GTK_FILL),

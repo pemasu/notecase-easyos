@@ -1,6 +1,369 @@
 NoteCase 2.0-easyos - muutosloki
 ==========================
 
+17.12.2026 Combo-valikon valittu rivi: musta teksti pakotettuna (build 2026-12-17d)
+---------------------------------------------------------
+Petri: sininen kehys ei riita, jos valkoinen vari jaa
+valitulle riville ja teksti valkoiseksi, sita ei pysty
+lukemaan.
+
+Korjaus NcCellRendererText-renderissa (src/support.cpp):
+valitun/hiiren alla olevan rivin tausta taytetaan
+vaaleansinisella #a8c8ec koko rivin alueelta
+(background_area + cell_area) ennen tekstia, kantaluokan
+renderia kutsutaan SELECTED/PRELIT-liput poistettuna ja
+foreground mustaksi + background vaaleansiniseksi
+pakotettuna, joten teema ei voi valita valkoista
+valintatekstia. Tumman sininen kehys piirretaan vasta
+tekstin jalkeen. Kaikki combo-valikot kayttavat samaa
+rendereria (nc_combo_box_new_text /
+nc_cell_renderer_text_new). Kaynnistysrivi:
+"NoteCase: combo-highlight build 2026-12-17d".
+Syntax tarkistettu stub-GTK:lla, oikeaa GTK2-kaannosta
+ei tehty taalla. GitHubia ei paivitetty, odottaa Petrin
+testia.
+
+17.12.2026 Combo-valikoiden korostus rendererissa (build 2026-12-17c)
+---------------------------------------------------------
+Petri: File/Edit-valikoiden sininen kehys toimii, mutta
+alkuperainen ongelma palasi export format -valikossa:
+valkoinen laatikko. Combo-popup on GtkTreeView, ei GtkMenu,
+joten valikoiden kehys ei ulotu siihen ja teemamoottori
+maalaa valitun rivin valkoiseksi eika noudata rc-vareja.
+
+Korjaus samalla periaatteella kuin valikoissa, mutta
+rendererissa: src/support.cpp:ssa uusi
+NcCellRendererText (GtkCellRendererText-aliluokka), jonka
+render piirtää valitulle/hiiren alla olevalle riville
+vaaleansinisen #a8c8ec taustan koko rivin leveydeltä ja
+tumman sinisen #204a87 kehyksen teeman piirron jälkeen,
+teksti musta. Ei tilaa eika jonotusta, ei expose-
+takaisinkytkentaa. nc_combo_box_new_text() korvaa
+gtk_combo_box_new_text():n kaikissa 15 combo-valikossa
+(exportin kolme, Save As, tiedostodialogin formaatti,
+Find, DateTime, PixProperties, Optionsin kolme,
+NodePropertiesin kaksi, Shortcuts, LinkProperties) ja
+LinkPropertiesin mallipohjainen combo kayttaa
+nc_cell_renderer_text_new()-rendereria. Suljetun combon
+teksti musta, epaherkka (harmaa) combo sailyy harmaana.
+Kaynnistysrivi: "NoteCase: combo-highlight build
+2026-12-17c". Syntax tarkistettu stub-GTK:lla, oikeaa
+GTK2-kaannosta ei tehty taalla. GitHubia ei paivitetty,
+odottaa Petrin testia.
+
+17.12.2026 Valikon korostus kehyksella (build 2026-12-17b)
+---------------------------------------------------------
+Petri: rc-tyylin poiston jalkeenkaan ei minkaanlaista
+varia valikoissa. Koodissa ei ole enaa rc-tyylia eika
+valikon vareja aseteta INIsta tai Optionsista (ne koskevat
+vain teksti-/puunakyman normaalia tilaa), joten vanha
+binaari tai vanha prosessi on todennakoinen syy. Kaynnistys
+tulostaa nyt stderr-rivin "NoteCase: menu-highlight frame
+build 2026-12-17b", josta uuden binaarin tunnistaa.
+
+Korjaus: teemamoottori piirtää korostusrivin itse eika
+noudata rc-taustaa, joten taustaa ei enaa yriteta vaihtaa.
+Prelight-teksti pakotetaan mustaksi ja valitun rivin
+ymparille piirretaan tumman sininen kehys expose-after-
+kasittelijassa teeman piirron jalkeen. Kehys seuraa hiirta
+teemasta riippumatta. Combo-valikoiden valittu teksti
+musta. GitHubia ei paivitetty, odottaa Petrin testia.
+
+
+17.12.2026 Valintarivin rc-tyyli poistettu kokonaan
+-----------------------------------------------------
+Petri testasi vaaleansinisen korjauksen: valintarivi ei
+seurannut hiirta lainkaan File-valikossa, mitaan korostusta
+ei nakynyt, klikkaus kuitenkin aktivoi oikean rivin. Ei
+tarkoituksellista, joten rc-tyylikokeilu lopetetaan tahan.
+
+Paatos: InstallSelectionContrastStyle() ja sen kutsu
+poistettu src/main.cpp:sta kokonaan. Valikoiden ja
+combo-valikoiden (esim. Export > File format) korostus
+palautuu GTK-teeman oletukseksi sellaisena kuin se oli
+ennen naita korjauksia: korostus seuraa hiirta, vaikka
+harmaan teeman valkoinen fontti harmaalla rivilla erottuu
+huonosti. Sita ei yriteta enaa korjata rc-tyylilla, koska
+kaksi yritysta pahensivat tilannetta (valkoinen teksti
+vaalealla rivilla, sitten ei korostusta lainkaan).
+
+Solmupuun valinta jai ennalleen src/TreeView.cpp:ssa:
+valittu rivi mustalla tekstilla vaaleansinisella
+cell-backgroundilla suoraan rendererissa, koska se ei
+riipu teemamoottorista. Jos sekään ei toimi Petrilla,
+poistetaan myos se.
+GitHubia ei paivitetty, odottaa Petrin testia.
+
+17.12.2026 Valintarivi paheni - korjaus toiseen suuntaan
+---------------------------------------------------------
+Petri testasi edellisen korjauksen: valkoinen valintarivi oli
+nyt myos File-, Edit- ja kaikissa valikoissa, eli paheni.
+
+Syy: teemamoottori piirsi valikon korostuksen itse eika
+noudattanut rc-tyylin tummaa bg[PRELIGHT]-taustaa, mutta
+valkoinen fg-teksti tuli voimaan. Lopputulos valkoinen teksti
+vaalealla rivilla kaikkialla. Valkoista tekstia ei saa asettaa
+ilman taustaa, jonka piirto on omassa hallinnassa.
+
+Korjaus toiseen suuntaan, luettava molemmissa tapauksissa:
+- src/main.cpp: valintatausta vaaleansininen #a8c8ec ja teksti
+  musta tiloissa SELECTED/ACTIVE/PRELIGHT (bg/fg + base/text),
+  sidonta style : highest. Jos moottori noudattaa bg/basea,
+  rivi on vaaleansininen mustalla tekstilla (kontrasti 12,1:1);
+  jos se piittaa niista ja piirtää oman vaaleanharmaansa,
+  musta teksti on silti luettava (11,5:1 harmaalla, 21:1
+  valkoisella).
+- src/TreeView.cpp: valittu solmurivi saa mustan tekstin ja
+  vaaleansinisen cell-backgroundin suoraan rendereriin, joten
+  solmupuun valinta ei riipu teemamoottorista lainkaan.
+GitHubia ei paivitetty, odottaa Petrin testia.
+
+17.12.2026 Valikon valintarivin kontrasti
+-----------------------------------------
+Petri: harmaan taustan valikossa valintarivi on valkoisella
+fontilla ja erottuu huonosti. Harmaan PDF-export-ikkunan
+korjauksen Petri testasi samana iltana toimivaksi ("nyt ei
+ongelmaa"); GitHubia ei viela paivitetty.
+
+Syy: valitun/korostetun rivin varit tulivat GTK-teemasta,
+ei NoteCasesta - koodissa ei asetettu valikon eika puun
+valintavareja lainkaan (vain normaalin tilan teksti/tausta
+Optionsista ja parillisten rivien vari). Harmaa teema antoi
+harmaalle riville valkoisen tekstin.
+
+Korjaus:
+- src/main.cpp: InstallSelectionContrastStyle() ajetaan heti
+  gtk_init():n jalkeen, ennen ikkunoiden luontia. Sovelluksen
+  oma rc-tyyli "notecase-selection-contrast" asettaa
+  GtkMenuItem- ja GtkTreeView-valinnalle tumman sinisen
+  taustan #204a87 ja valkoisen tekstin tiloissa SELECTED,
+  ACTIVE ja PRELIGHT (bg/fg seka base/text). Kontrasti
+  noin 8,8:1. Normaali tila, omat teksti/taustavarit ja
+  parillisten rivien varit eivat muutu. Staattinen tyyli,
+  ei expose-kasittelijaa eika piirron takaisinkytkentaa.
+- src/TreeView.cpp: solmupuun tekstirendererin vari tulee
+  mallista (musta, linkilla sininen) foreground-set=TRUE:lla,
+  mika ohittaa tyylin text[SELECTED]-varin. Cell data
+  -funktio pakottaa valitun rivin tekstin valkoiseksi;
+  valitsemattomat rivit sailyttavat mallin varin.
+Testaus: uudet funktiot irrotettu oikeasta koodista ja
+syntax-tarkistettu stub-GTK:lla, rc-merkkijonon rakenne
+(sulkeet/lainausmerkit, molemmat widget_class-sidonnat)
+tarkistettu harnessilla. Oikeaa GTK2-kaannosta ei tehty
+taalla. Petrin testi: kaanna devx-puolella, aja main-
+puolella; avaa File/View-valikko ja liikuta korostusta
+rivien yli - korostettu rivi tumman sininen, teksti
+valkoinen ja selva. Sama solmupuun valitulla rivilla ja
+dialogien listoissa (esim. Node Attachments). Tarkista
+myos, etta normaali harmaa tausta ja oma taustavari
+Optionsista toimivat ennallaan eika ikkuna jaa harmaaksi.
+GitHubia ei paivitetty.
+
+
+17.12.2026 Harmaa ikkuna PDF-exportissa
+----------------------------------------
+Petri testasi taustalla ajettavan PDF-muunnoksen: PDF syntyi
+ja "PDF created" -dialogi sammui OK:lla, mutta NoteCase-
+ikkunaan tuli harmaa laatikko jo exportin kaynnistyksessa ja
+ikkuna jai jumiin harmaana.
+
+Syy (koodista): export ajettiin synkronisesti menu-callbackissa
+heti export-dialogin tuhoamisen jalkeen, joten dialogin alue
+ei ehtinyt piirtya ennen raskasta HTML-tallennusta. Tallennus
+pumppaa paasilmukkaa (RunLoop) ja 300 ms ajastin loi
+modaalisen "Saving file" -progressikkunan kesken tallennuksen.
+Lisaksi marginaalien expose-takaisinkytkenta (auditloeydos):
+textview expose jonotti marginien piirron joka exposella ja
+margin expose naytti/piilotti margin2:n, mika muutti
+allokaatiota ja laukaisi uuden exposen - silmukka saattoi
+pyorittaa paasilmukkaa ja jattaa ikkunan harmaaksi/jumiin.
+
+Korjaus:
+- Export siirretaan idle-callbackiin: dialogi tuhotaan,
+  paaikkuna jonotetaan piirrettavaksi ja tyo alkaa vasta sen
+  jalkeen (GTK-piirrot ajetaan idlea korkeammalla
+  prioriteetilla). Toinen export kesken olevan aikana
+  ohitetaan. Exportin jalkeen paaikkuna piirretaan uudelleen.
+- Marginaalien expose-takaisinkytkenta katkaistu:
+  textview expose ei enaa jonota marginien piirtoa joka
+  exposella (vain kun harmaa "ei solmua" -tila muuttuu),
+  eika margin expose nayta/piilota margin2:ta. Margin2:n
+  naytto/piilotus hscrollbarin mukaan siirrettiin
+  textview_size_allocateen, vain tilan muuttuessa;
+  5 px margin muuttaa korkeutta, ei leveytta, joten se ei
+  laukaise itseaan uudelleen. MainWnd: margin2:n
+  app-paintable-asetus korjattu (oli margin1).
+- Progressikkuna ei ole enaa modaalinen ilman
+  peruutuspainiketta (vain haku peruutuksella on modaalinen);
+  sulkeminen jonottaa paaikkunan piirron.
+- Post-export-skripti kaynnistetaan argv-taulukolla
+  (g_spawn_async), ei komentorivina; kaynnistysvirhe
+  naytetaan dialogissa. Vanha komentorivimuotoinen
+  INI-merkinta toimii yha varalla.
+- Skriptin yad-dialogi keskelle ruutua (--center).
+Testaus: muutetut funktiot syntax-tarkistettu stub-GTK:lla
+irrotettuna oikeasta koodista, ProgressDlg stub-puulla,
+skripti vale-Chromiumilla (paluu 0,03 s, PDF taustalla,
+valilyonti nimessa ok). Oikeaa GTK2-kaannosta ei tehty taalla.
+Petrin testi: pura puhtaaseen kansioon, kaanna devx-puolella,
+kopioi tools/notecase-html-to-pdf.sh /usr/bin/-kansioon,
+Export HTML PDF-rastilla - ei harmaata laatikkoa, ikkuna
+pysyy kaytettavana, PDF-dialogi tulee taustalta.
+GitHubia ei paivitetty.
+
+
+17.12.2026 PDF-muunnos taustalle
+--------------------------------
+Petri testasi kovakoodatulla polulla
+(/usr/bin/notecase-html-to-pdf.sh) PDF-tulostuksen
+toimivaksi, mutta exportissa tuli jonkin verran
+jumitusta Chromiumin kaynnistyessa. Petri: ehdottomasti
+taustalla.
+
+Korjaus tools/notecase-html-to-pdf.sh:
+- Skripti irrottautuu heti taustalle (setsid, varalla
+  nohup) ja palaa valittomasti, NoteCase ei jumita.
+  stdin/stdout/stderr suljetaan, DISPLAY periytyy, joten
+  yad-onnistumis/virhedialogi ilmestyy vasta kun PDF on
+  valmis tai muunnos on epaonnistunut.
+- Lukko per kohde-PDF (/tmp/notecase-pdf-<hash>.lock):
+  saman exportin ajaminen uudelleen kesken muunnoksen ei
+  kaynnista toista Chromiumia, vaan ohitetaan lokiin
+  merkiten. Vanhentunut lukko (kuollut pid) siivotaan.
+- HTML:sta otetaan nopea snapshot ennen irrottautumista,
+  ettei uusi export muuta syotetta kesken muunnoksen.
+- Loki /tmp/notecase-pdf.log sailyy ennallaan.
+Testaus vale-Chromiumilla (3 s muunnos): skripti palasi
+0,02 s:ssa, PDF syntyi taustalla, duplikaatti ohitettiin
+(1 Chromium-ajo, 1 dialogi), lukko/snapshot siivottiin,
+uusi export valmistumisen jalkeen toimi. Virhetapaus:
+4 yritysta, virhedialogi taustalta, lukko siivottu.
+Oikeaa Chromiumia ei ole tassa ymparistossa; Petrin
+testi: kopioi skripti /usr/bin/-kansioon, chmod +x,
+Export HTML PDF-rastilla, NoteCase vapaa heti.
+GitHubia ei paivitetty.
+
+
+17.12.2026 PDF-luonti epaonnistui /usr/bin-skriptilla
+------------------------------------------------------
+Kovakoodattu INI toimi (Convert to PDF,
+/usr/bin/notecase-html-to-pdf.sh, EmbedCSS=1), mutta
+PDF-luonti antoi taas Chromium-virhedialogin, vaikka sama
+skripti /root-polusta oli toiminut (default.pdf syntyi).
+Tarkistettu: skriptin sisalto on sama molemmissa paikoissa
+(755, root, sama shebang), ja virhedialogi todistaa etta
+/usr/bin-skripti kaynnistyi - polku/oikeudet eivat siis
+ole vika.
+
+Todennakoinen syy on peritty ymparisto: skripti asetti
+vain HOME:n staging-kansioon, mutta XDG_RUNTIME_DIR,
+XDG_CACHE_HOME, XDG_CONFIG_HOME ja DBUS_SESSION_BUS_ADDRESS
+jaivat osoittamaan rootin kansioihin (/run/user/0,
+/root/.cache), joihin EasyOS:n chromium-wrapperin oma
+"chromium"-kayttaja ei paase. Virhe riippuu silloin siita,
+miten NoteCase kaynnistettiin, ei skriptin sijainnista.
+
+Korjaus tools/notecase-html-to-pdf.sh:
+- Selaimen ymparisto eristetaan staging-kansioon: HOME,
+  TMPDIR, XDG_RUNTIME_DIR, XDG_CACHE_HOME ja
+  XDG_CONFIG_HOME osoittavat sinne (777), D-Bus-osoite
+  pudotetaan (env -u).
+- --headless=new ensin, vanha --headless varalla;
+  --disable-crash-reporter ja --no-zygote lisatty.
+- Lokiin /tmp/notecase-pdf.log kirjoitetaan myos skriptin
+  polku/oikeudet, uid ja perityt XDG/DISPLAY-arvot, jotta
+  seuraava virhe nahdaan lokista suoraan.
+Testaus vale-Chromiumilla (simuloi wrapper-kayttajaa):
+vanha skripti epaonnistui rootin XDG-ymparistossa kaikilla
+4 yrityksella, korjattu onnistui stagingin kautta
+(valilyonti tiedostonimessa mukana). Oikeaa Chromiumia ei
+ole tassa ymparistossa; Petrin testi: kopioi skripti
+/usr/bin/-kansioon, chmod +x, Export HTML PDF-rastilla.
+Jos virhe toistuu, /tmp/notecase-pdf.log kertoo syyn.
+GitHubia ei paivitetty.
+
+
+17.12.2026 PDF-oletus ei nakynyt Petrilla, korjaus
+--------------------------------------------------
+Petri testasi kovakoodatun oletuksen: INI oli tyhja
+lisayksen osalta. Koodi tarkistettiin: EnsureExportDefaults
+ajetaan main():ssa heti INIn latauksen jalkeen ja tallentaa
+heti, INI luetaan ja kirjoitetaan samasta paikasta
+(~/.notecase/notecase.ini, GetIniFile), myohempi tallennus
+samasta muistissa olevasta INIsta ei pyyhi lisaysta, ja
+lisays oli paketissa (src/main.cpp). Harness oikealla
+IniFile-koodilla naytti tuoreen INIn saavan lisayksen.
+Todennakoinen syy: ajettu binari ei ollut uusi (vanha
+asennettu kopio main-puolella tai vanha prosessi tallensi
+INIn sulkeutuessaan uuden paalle).
+
+Varmuuden vuoksi oletus yksinkertaistettiin:
+- PostExportScript_1 on aina tasan kovakoodattu
+  /usr/bin/notecase-html-to-pdf.sh, ei enaa
+  kaannospuun tools/-polkua eika etsintaa. Testissa
+  skripti kopioidaan ensin /usr/bin/-kansioon
+  (paketissa/.petissa se tulee sielta).
+- Count=1 mutta tyhja ensimmainen merkinta taytetaan.
+- Kaynnistyksessa tulostetaan stderr-rivi
+  "NoteCase: Convert to PDF post-export default written
+  to <ini-polku>", kun lisays kirjoitetaan. Siita nakee,
+  etta binari on uusi ja mihin INIin kirjoitettiin.
+  Tallennusvirheesta tulee WARNING-rivi.
+Harness 12/12: tuore INI, myohempi tallennus sailyttaa,
+toinen kaynnistys ei muuta, EmbedCSS=0 sailyy, kayttajan
+oma skripti sailyy, tyhja merkinta tayttyy, vanhentunut
+/root-polku ohjataan /usr/bin-polkuun, puuttuva kansio
+luodaan. GitHubia ei paivitetty.
+
+
+17.12.2026 PDF-export kovakoodattu oletukseksi
+-----------------------------------------------
+"Convert to PDF" -post-export ei enaa ole kasin INIin
+lisattava asetus, joka katoaa INIn mukana. Skripti
+tools/notecase-html-to-pdf.sh (HTML -> PDF EasyOS:n
+Chromiumilla headless print-to-pdf, testattu toimivaksi
+17.12.2026) asennetaan paketin mukana pysyvaan paikkaan
+/usr/bin/notecase-html-to-pdf.sh (Makefile
+install/uninstall; polku vaihdettu Petrin pyynnosta
+17.12.2026 illalla ennen testausta, ei /usr/share/
+notecase/).
+
+Kaynnistyksessa INIn latauksen jalkeen (src/main.cpp
+EnsureExportDefaults):
+- Jos [Export] PostExportCount puuttuu tai on alle 1,
+  NoteCase luo oletuksen: PostExportCount=1,
+  PostExportTitle_1=Convert to PDF ja
+  PostExportScript_1 osoittamaan skriptiin, ja tallentaa
+  INIn heti. INIn poistaminen ei siis enaa vie PDF-exportia.
+- Skriptin polku etsitaan jarjestyksessa: asennettu
+  /usr/bin/notecase-html-to-pdf.sh (myos
+  /usr/local/bin/), ohjelman sijaintiin nahden
+  suhteelliset paikat (samassa kansiossa ohjelman
+  kanssa, ../tools/ eli kaannospuu, tools/), vanha
+  ~/notecase-html-to-pdf.sh. Jos skriptia
+  ei viela ole missaan, INI osoittaa asennettuun paikkaan,
+  joten se alkaa toimia heti kun paketti tuo skriptin.
+- Kayttajan omaa post-export-asetusta ei ylikirjoiteta.
+  Ainoa korjaus: jos oma "Convert to PDF" -merkinta
+  osoittaa kadonneeseen skriptiin (esim. vanha
+  /root/notecase-html-to-pdf.sh poistettu), polku
+  ohjataan loytyvaan skriptiin.
+- EmbedCSS=1 oletukseksi vain jos avainta ei ole
+  asetettu; nimenomainen EmbedCSS=0 sailyy.
+Export-dialogi ennallaan: rasti "Post-export script:" ja
+valikossa "Convert to PDF".
+
+Testaus: harness oikeasta koodista irrotettuna oikealla
+IniFile/FilePath-koodilla, 15/15 lapi: tuore INI luo
+oletuksen ja tallentuu levylle, kayttajan oma skripti ja
+EmbedCSS=0 sailyvat, vanhentunut Convert to PDF -polku
+ohjataan uudelleen, count=0 orpoavaimet sailyvat,
+toinen kaynnistys ei muuta mitaan. Skriptin sh -n ok,
+asennuskomento testattu staging-kansioon. Ei kaannetty
+tassa ymparistossa (ei GTK2-devia); Petrin testi:
+poista INI, kaynnista, File > Export HTML
+Post-export script -rastilla.
+
 17.12.2026 Ison skriptisolmun jumitus (net-setup.sh 65 kt)
 ----------------------------------------------------------
 Import /usr/local/bin/net-setup.sh (symlink tiedostoon

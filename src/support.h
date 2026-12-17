@@ -50,4 +50,17 @@
 GtkWidget*  lookup_widget              (GtkWidget       *widget,
                                         const gchar     *widget_name);
 
+/*
+ * Combo box with a text renderer that paints its own highlight.
+ * The EasyOS theme engine paints the selected combo popup row
+ * white (white box, unreadable), and it ignores rc bg colours,
+ * so the renderer draws a light blue background, a dark blue
+ * frame and black text itself for the selected/prelit row.
+ * Use everywhere instead of gtk_combo_box_new_text(); for a
+ * combo created with gtk_combo_box_new_with_model(), pack
+ * nc_cell_renderer_text_new() instead of the stock renderer.
+ */
+GtkWidget*       nc_combo_box_new_text     (void);
+GtkCellRenderer* nc_cell_renderer_text_new (void);
+
 #endif

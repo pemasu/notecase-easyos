@@ -92,7 +92,7 @@ GtkWidget* DateTimeDlg::create_date_insert_popup (GtkWidget* parent)
 	gtk_box_pack_start (GTK_BOX (vbox11), label36, FALSE, FALSE, 0);
 	gtk_misc_set_alignment (GTK_MISC (label36), 0, 0.5);
 
-	comboboxentry3 = gtk_combo_box_new_text ();
+	comboboxentry3 = nc_combo_box_new_text();
 	gtk_widget_show (comboboxentry3);
 	gtk_box_pack_start (GTK_BOX (vbox11), comboboxentry3, FALSE, TRUE, 0);
 	gtk_entry_set_activates_default(GTK_ENTRY (gtk_bin_get_child (GTK_BIN (comboboxentry3))), TRUE);
