@@ -1,1013 +1,1070 @@
-NoteCase 2.0-easyos - muutosloki
+NoteCase 2.0-easyos - changelog
 ==========================
 
-17.12.2026 Tallennuksen ja PDF-viennin tietoturva virhetilanteissa (build 2026-12-17e)
+17.12.2026 Save and PDF export data safety in error situations (build 2026-12-17e)
 ---------------------------------------------------------
-Lovable-audit (Petri kaytti lovable.dev-tokeneita koko
-source-koodin auditointiin): korjauksia lahinna
-tallennukseen ja PDF-exportointiin, muuten koodi
-toimivana. Patch tallennuskorjaukset.patch sovellettu
-18.12.2026 puhtaasti commitin 3b97c78 paalle (dry-run
-OK, ei hylkyja, ei ristiriitaa PDF/harmaa ikkuna
--korjausten kanssa). Petri käänsi koodin itse ja
-NoteCase oli toimiva, PDF-export onnistui 18.12.2026.
-GitHubia ei paivitetty ilman Petrin lupaa.
-Auditoinnin kolme tietojen menetyksen riskia korjattu.
+Lovable audit (Petri used lovable.dev tokens to audit the
+whole source code): fixes mainly to saving and PDF export,
+otherwise the code was considered working. The patch
+tallennuskorjaukset.patch was applied cleanly on
+18.12.2026 on top of commit 3b97c78 (dry-run OK, no
+rejects, no conflict with the PDF/grey-window fixes).
+Petri compiled the code himself and NoteCase worked, PDF
+export succeeded on 18.12.2026. GitHub was not updated
+without Petri's permission.
+Three data-loss risks from the audit were fixed.
 
-1. NCD/HTML/NCE-tallennus ei enaa ilmoita onnistumisesta
-kirjoitusvirheen jalkeen. File64::Write kirjoittaa koko
-puskurin (jatkaa vajaan kirjoituksen jalkeen) ja muistaa
-virheen; uusi File64::Commit() tekee fsync + close ja
-palauttaa false, jos mikaan kirjoitus, fsync tai close
-epaonnistui. FormatIO_HTML::Save ja FormatIO_EncHTML::Save
-palauttavat DOC_SAVE_ERROR, jos Commit epaonnistuu (NCE:ssa
-myos jos zlib-virta ei paattynyt siististi). TXT/Markdown/
-OPML/EXE tarkistavat fflush/ferror/fclose. Virheessa
-NoteDocument::Save poistaa keskeneraisen tiedoston, vanha
-tiedosto ja "muokattu"-tila sailyvat ja kayttaja saa
-virheilmoituksen.
+1. NCD/HTML/NCE saving no longer reports success after a
+write error. File64::Write writes the whole buffer
+(continuing after a short write) and remembers the error;
+the new File64::Commit() does fsync + close and returns
+false if any write, fsync or close failed.
+FormatIO_HTML::Save and FormatIO_EncHTML::Save return
+DOC_SAVE_ERROR if Commit fails (in NCE also if the zlib
+stream did not end cleanly). TXT/Markdown/OPML/EXE check
+fflush/ferror/fclose. On error NoteDocument::Save removes
+the incomplete file, the old file and the "modified"
+state are preserved and the user gets an error message.
 
-2. Vanha .part ei enaa sotke seuraavaa tallennusta.
-NoteDocument::Save poistaa aiemman <kohde>.part-tiedoston
-ennen kirjoitusta, ja File64::Open katkaisee tiedoston
-(O_TRUNC), kun avataan F64_WRITE|F64_OPEN_NEW ilman lukua.
-Lisaksi vanhaa tiedostoa ei enaa poisteta ennen kuin uusi
-on paikallaan: Linuxissa rename korvaa sen yhdella
-askeleella (Windowsissa vanha poisto sailytetty). Jos
-.bak-varmuuskopion teko epaonnistuu, alkuperaista ei
-poisteta.
+2. An old .part no longer spoils the next save.
+NoteDocument::Save removes an earlier <target>.part file
+before writing, and File64::Open truncates the file
+(O_TRUNC) when opened with F64_WRITE|F64_OPEN_NEW without
+reading. In addition, the old file is no longer deleted
+before the new one is in place: on Linux rename replaces
+it in one step (on Windows the old deletion is kept). If
+creating the .bak backup fails, the original is not
+deleted.
 
-3. PDF-vienti (tools/notecase-html-to-pdf.sh) ei enaa
-poista aiempaa PDF:aa etukateen. Selain kirjoittaa aina
-tyohakemistoon; vasta tarkistettu PDF kopioidaan kohteen
-viereen valiaikaisnimella ja vaihdetaan paikalleen mv:lla.
-Jos kaikki yritykset epaonnistuvat, vanha PDF jaa ennalleen
-ja ilmoitus kertoo sen. Lisaksi export_document nayttaa
-virheen eika kaynnista PDF-skriptia, jos HTML-vienti
-epaonnistui. copy_file palauttaa false kirjoitusvirheessa.
+3. PDF export (tools/notecase-html-to-pdf.sh) no longer
+deletes a previous PDF in advance. The browser always
+writes to a work directory; only a verified PDF is copied
+next to the target under a temporary name and moved into
+place with mv. If all attempts fail, the old PDF remains
+unchanged and the message says so. In addition,
+export_document shows an error and does not start the PDF
+script if the HTML export failed. copy_file returns false
+on a write error.
 
-4. Sama saanto muissa kirjoituskohdissa:
-- IniFile::Save (notecase.ini) kirjoittaa ensin .tmp-
-  tiedostoon ja vaihtaa sen paikalleen vasta onnistuneen
-  kirjoituksen jalkeen; ennen asetustiedosto tyhjennettiin
-  ensin ja levyn tayttyessa asetukset katosivat.
-- Automaattitallennus: epaonnistunut autosave yritetaan
-  uudelleen seuraavalla ajastinkierroksella (ennen
-  "muutettu autosaven jalkeen" -lippu nollattiin etukateen).
-- Liitteen tallennus tiedostoon ja liitteen avaus
-  (FileAttachmentDlg): kirjoitusvirhe ilmoitetaan ja
-  keskenerainen tiedosto poistetaan.
-- HTML-vienti erillisilla liite-/kuvatiedostoilla: jos
-  liitteen tai kuvan kirjoitus epaonnistuu, vienti
-  ilmoitetaan epaonnistuneeksi (m_bExportError).
-Tarkistettu lukemalla, ei muutettu: Save/Save As, New/Open/
-Close "tallenna ensin" -polut (kayttavat save_file-tulosta),
-salatuksi vaihdon "poista alkuperainen" (vain onnistuneen
-tallennuksen jalkeen), kuvan tallennus (tarkisti jo
-virheen). Kaatumislokin dumppi jatetty ennalleen
-(diagnostiikkaa, ei kayttajan dataa).
+4. The same rule at other write points:
+- IniFile::Save (notecase.ini) first writes to a .tmp
+  file and moves it into place only after a successful
+  write; previously the settings file was emptied first
+  and the settings were lost if the disk filled up.
+- Autosave: a failed autosave is retried on the next
+  timer round (previously the "changed after autosave"
+  flag was cleared in advance).
+- Saving an attachment to a file and opening an
+  attachment (FileAttachmentDlg): a write error is
+  reported and the incomplete file is removed.
+- HTML export with separate attachment/image files: if
+  writing an attachment or an image fails, the export is
+  reported as failed (m_bExportError).
+Checked by reading, not changed: Save/Save As, New/Open/
+Close "save first" paths (they use the save_file result),
+the "delete original" of switching to encrypted (only
+after a successful save), saving a picture (already
+checked for errors). The crash-log dump was left as is
+(diagnostics, not user data).
 
-Testattu: tests/save-safety/run.sh kaantaa oikean
-src/lib-koodin (GTK korvattu tyngilla) ja ajaa 61
-tarkistusta (normaali tallennus, vanha .part, kirjoitusvirhe
-tiedostokokorajalla, varmuuskopiot, HTML/TXT/MD/OPML,
-asetustiedosto): korjattu koodi 61/61, alkuperainen koodi
-29 virhetta. GUI-tiedostoja (callbacks.cpp, interface.cpp,
-FileAttachmentDlg.cpp, main.cpp) ei voitu kaantaa taalla.
-PDF-skripti testattu epaonnistuvalla, roskaa tuottavalla ja
-onnistuvalla selaimella seka oikealla Chromiumilla.
-Oikeaa GTK2-kaannosta ei tehty taalla, odottaa Petrin
-kaannosta ja testia EasyOS:ssa. GitHubia ei paivitetty.
-Kaynnistysrivi: "NoteCase: save-safety build 2026-12-17e".
+Tested: tests/save-safety/run.sh compiles the real
+src/lib code (GTK replaced with stubs) and runs 61 checks
+(normal save, old .part, write error at the file-size
+limit, backups, HTML/TXT/MD/OPML, settings file): fixed
+code 61/61, original code 29 errors. The GUI files
+(callbacks.cpp, interface.cpp, FileAttachmentDlg.cpp,
+main.cpp) could not be compiled here. The PDF script was
+tested with a failing browser, a browser producing
+garbage and a succeeding browser, and with real Chromium.
+No real GTK2 build was done here; it awaits Petri's build
+and test on EasyOS. GitHub was not updated.
+Startup line: "NoteCase: save-safety build 2026-12-17e".
 
-17.12.2026 Combo-valikon valittu rivi: musta teksti pakotettuna (build 2026-12-17d)
+17.12.2026 Selected combo-box row: black text forced (build 2026-12-17d)
 ---------------------------------------------------------
-Petri: sininen kehys ei riita, jos valkoinen vari jaa
-valitulle riville ja teksti valkoiseksi, sita ei pysty
-lukemaan.
+Petri: a blue frame is not enough if the white colour
+remains on the selected row and the text stays white; it
+cannot be read.
 
-Korjaus NcCellRendererText-renderissa (src/support.cpp):
-valitun/hiiren alla olevan rivin tausta taytetaan
-vaaleansinisella #a8c8ec koko rivin alueelta
-(background_area + cell_area) ennen tekstia, kantaluokan
-renderia kutsutaan SELECTED/PRELIT-liput poistettuna ja
-foreground mustaksi + background vaaleansiniseksi
-pakotettuna, joten teema ei voi valita valkoista
-valintatekstia. Tumman sininen kehys piirretaan vasta
-tekstin jalkeen. Kaikki combo-valikot kayttavat samaa
-rendereria (nc_combo_box_new_text /
-nc_cell_renderer_text_new). Kaynnistysrivi:
-"NoteCase: combo-highlight build 2026-12-17d".
-Syntax tarkistettu stub-GTK:lla, oikeaa GTK2-kaannosta
-ei tehty taalla. GitHubia ei paivitetty, odottaa Petrin
-testia.
+Fix in the NcCellRendererText render (src/support.cpp):
+the background of the selected/hovered row is filled with
+light blue #a8c8ec over the whole row area
+(background_area + cell_area) before the text, the base
+class render is called with the SELECTED/PRELIT flags
+removed and foreground forced to black + background to
+light blue, so the theme cannot choose white selection
+text. The dark blue frame is drawn only after the text.
+All combo boxes use the same renderer
+(nc_combo_box_new_text / nc_cell_renderer_text_new).
+Startup line: "NoteCase: combo-highlight build
+2026-12-17d". Syntax checked with stub GTK, no real GTK2
+build was done here. GitHub was not updated; awaiting
+Petri's test.
 
-17.12.2026 Combo-valikoiden korostus rendererissa (build 2026-12-17c)
+17.12.2026 Combo-box highlight in the renderer (build 2026-12-17c)
 ---------------------------------------------------------
-Petri: File/Edit-valikoiden sininen kehys toimii, mutta
-alkuperainen ongelma palasi export format -valikossa:
-valkoinen laatikko. Combo-popup on GtkTreeView, ei GtkMenu,
-joten valikoiden kehys ei ulotu siihen ja teemamoottori
-maalaa valitun rivin valkoiseksi eika noudata rc-vareja.
+Petri: the blue frame in the File/Edit menus works, but
+the original problem returned in the export format menu:
+a white box. A combo popup is a GtkTreeView, not a
+GtkMenu, so the menu frame does not reach it and the
+theme engine paints the selected row white and does not
+follow rc colours.
 
-Korjaus samalla periaatteella kuin valikoissa, mutta
-rendererissa: src/support.cpp:ssa uusi
-NcCellRendererText (GtkCellRendererText-aliluokka), jonka
-render piirtää valitulle/hiiren alla olevalle riville
-vaaleansinisen #a8c8ec taustan koko rivin leveydeltä ja
-tumman sinisen #204a87 kehyksen teeman piirron jälkeen,
-teksti musta. Ei tilaa eika jonotusta, ei expose-
-takaisinkytkentaa. nc_combo_box_new_text() korvaa
-gtk_combo_box_new_text():n kaikissa 15 combo-valikossa
-(exportin kolme, Save As, tiedostodialogin formaatti,
-Find, DateTime, PixProperties, Optionsin kolme,
-NodePropertiesin kaksi, Shortcuts, LinkProperties) ja
-LinkPropertiesin mallipohjainen combo kayttaa
-nc_cell_renderer_text_new()-rendereria. Suljetun combon
-teksti musta, epaherkka (harmaa) combo sailyy harmaana.
-Kaynnistysrivi: "NoteCase: combo-highlight build
-2026-12-17c". Syntax tarkistettu stub-GTK:lla, oikeaa
-GTK2-kaannosta ei tehty taalla. GitHubia ei paivitetty,
-odottaa Petrin testia.
+Fix on the same principle as in the menus, but in the
+renderer: a new NcCellRendererText in src/support.cpp (a
+GtkCellRendererText subclass) whose render draws a light
+blue #a8c8ec background over the whole row width and a
+dark blue #204a87 frame after the theme's drawing for the
+selected/hovered row, with black text. No state and no
+queueing, no expose feedback loop. nc_combo_box_new_text()
+replaces gtk_combo_box_new_text() in all 15 combo boxes
+(the three in export, Save As, the file dialog format,
+Find, DateTime, PixProperties, the three in Options, the
+two in NodeProperties, Shortcuts, LinkProperties) and
+LinkProperties' model-based combo uses the
+nc_cell_renderer_text_new() renderer. The closed combo's
+text is black; an insensitive (grey) combo stays grey.
+Startup line: "NoteCase: combo-highlight build
+2026-12-17c". Syntax checked with stub GTK, no real GTK2
+build was done here. GitHub was not updated; awaiting
+Petri's test.
 
-17.12.2026 Valikon korostus kehyksella (build 2026-12-17b)
+17.12.2026 Menu highlight with a frame (build 2026-12-17b)
 ---------------------------------------------------------
-Petri: rc-tyylin poiston jalkeenkaan ei minkaanlaista
-varia valikoissa. Koodissa ei ole enaa rc-tyylia eika
-valikon vareja aseteta INIsta tai Optionsista (ne koskevat
-vain teksti-/puunakyman normaalia tilaa), joten vanha
-binaari tai vanha prosessi on todennakoinen syy. Kaynnistys
-tulostaa nyt stderr-rivin "NoteCase: menu-highlight frame
-build 2026-12-17b", josta uuden binaarin tunnistaa.
+Petri: even after removing the rc style there was no
+colour at all in the menus. There is no longer an rc
+style in the code and menu colours are not set from the
+INI or Options (they only concern the normal state of the
+text/tree view), so an old binary or an old process is
+the likely cause. Startup now prints the stderr line
+"NoteCase: menu-highlight frame build 2026-12-17b", by
+which a new binary can be recognised.
 
-Korjaus: teemamoottori piirtää korostusrivin itse eika
-noudata rc-taustaa, joten taustaa ei enaa yriteta vaihtaa.
-Prelight-teksti pakotetaan mustaksi ja valitun rivin
-ymparille piirretaan tumman sininen kehys expose-after-
-kasittelijassa teeman piirron jalkeen. Kehys seuraa hiirta
-teemasta riippumatta. Combo-valikoiden valittu teksti
-musta. GitHubia ei paivitetty, odottaa Petrin testia.
+Fix: the theme engine draws the highlight row itself and
+does not follow an rc background, so changing the
+background is no longer attempted. The prelight text is
+forced to black and a dark blue frame is drawn around the
+selected row in an expose-after handler after the theme's
+drawing. The frame follows the mouse regardless of the
+theme. The selected text in combo boxes is black. GitHub
+was not updated; awaiting Petri's test.
 
 
-17.12.2026 Valintarivin rc-tyyli poistettu kokonaan
+17.12.2026 Selection-row rc style removed completely
 -----------------------------------------------------
-Petri testasi vaaleansinisen korjauksen: valintarivi ei
-seurannut hiirta lainkaan File-valikossa, mitaan korostusta
-ei nakynyt, klikkaus kuitenkin aktivoi oikean rivin. Ei
-tarkoituksellista, joten rc-tyylikokeilu lopetetaan tahan.
+Petri tested the light-blue fix: the selection row did
+not follow the mouse at all in the File menu, no
+highlight was visible, but a click still activated the
+right row. Not intentional, so the rc-style experiment
+ends here.
 
-Paatos: InstallSelectionContrastStyle() ja sen kutsu
-poistettu src/main.cpp:sta kokonaan. Valikoiden ja
-combo-valikoiden (esim. Export > File format) korostus
-palautuu GTK-teeman oletukseksi sellaisena kuin se oli
-ennen naita korjauksia: korostus seuraa hiirta, vaikka
-harmaan teeman valkoinen fontti harmaalla rivilla erottuu
-huonosti. Sita ei yriteta enaa korjata rc-tyylilla, koska
-kaksi yritysta pahensivat tilannetta (valkoinen teksti
-vaalealla rivilla, sitten ei korostusta lainkaan).
+Decision: InstallSelectionContrastStyle() and its call
+were removed from src/main.cpp completely. The highlight
+in menus and combo boxes (e.g. Export > File format)
+returns to the GTK theme default as it was before these
+fixes: the highlight follows the mouse, even though the
+grey theme's white font on a grey row is hard to make
+out. It will no longer be fixed with an rc style, because
+two attempts made the situation worse (white text on a
+light row, then no highlight at all).
 
-Solmupuun valinta jai ennalleen src/TreeView.cpp:ssa:
-valittu rivi mustalla tekstilla vaaleansinisella
-cell-backgroundilla suoraan rendererissa, koska se ei
-riipu teemamoottorista. Jos sekään ei toimi Petrilla,
-poistetaan myos se.
-GitHubia ei paivitetty, odottaa Petrin testia.
+The node tree selection was left as is in
+src/TreeView.cpp: the selected row with black text on a
+light blue cell-background directly in the renderer,
+because it does not depend on the theme engine. If that
+does not work for Petri either, it will also be removed.
+GitHub was not updated; awaiting Petri's test.
 
-17.12.2026 Valintarivi paheni - korjaus toiseen suuntaan
+17.12.2026 Selection row got worse - fix in the other direction
 ---------------------------------------------------------
-Petri testasi edellisen korjauksen: valkoinen valintarivi oli
-nyt myos File-, Edit- ja kaikissa valikoissa, eli paheni.
+Petri tested the previous fix: the white selection row
+was now also in the File, Edit and all menus, i.e. it got
+worse.
 
-Syy: teemamoottori piirsi valikon korostuksen itse eika
-noudattanut rc-tyylin tummaa bg[PRELIGHT]-taustaa, mutta
-valkoinen fg-teksti tuli voimaan. Lopputulos valkoinen teksti
-vaalealla rivilla kaikkialla. Valkoista tekstia ei saa asettaa
-ilman taustaa, jonka piirto on omassa hallinnassa.
+Cause: the theme engine drew the menu highlight itself
+and did not follow the rc style's dark bg[PRELIGHT]
+background, but the white fg text took effect. The result
+was white text on a light row everywhere. White text must
+not be set without a background whose drawing is under
+our own control.
 
-Korjaus toiseen suuntaan, luettava molemmissa tapauksissa:
-- src/main.cpp: valintatausta vaaleansininen #a8c8ec ja teksti
-  musta tiloissa SELECTED/ACTIVE/PRELIGHT (bg/fg + base/text),
-  sidonta style : highest. Jos moottori noudattaa bg/basea,
-  rivi on vaaleansininen mustalla tekstilla (kontrasti 12,1:1);
-  jos se piittaa niista ja piirtää oman vaaleanharmaansa,
-  musta teksti on silti luettava (11,5:1 harmaalla, 21:1
-  valkoisella).
-- src/TreeView.cpp: valittu solmurivi saa mustan tekstin ja
-  vaaleansinisen cell-backgroundin suoraan rendereriin, joten
-  solmupuun valinta ei riipu teemamoottorista lainkaan.
-GitHubia ei paivitetty, odottaa Petrin testia.
+Fix in the other direction, readable in both cases:
+- src/main.cpp: selection background light blue #a8c8ec
+  and text black in the SELECTED/ACTIVE/PRELIGHT states
+  (bg/fg + base/text), binding style : highest. If the
+  engine follows bg/base, the row is light blue with
+  black text (contrast 12.1:1); if it ignores them and
+  draws its own light grey, the black text is still
+  readable (11.5:1 on grey, 21:1 on white).
+- src/TreeView.cpp: the selected node row gets black
+  text and a light blue cell-background directly in the
+  renderer, so the node tree selection does not depend
+  on the theme engine at all.
+GitHub was not updated; awaiting Petri's test.
 
-17.12.2026 Valikon valintarivin kontrasti
+17.12.2026 Menu selection-row contrast
 -----------------------------------------
-Petri: harmaan taustan valikossa valintarivi on valkoisella
-fontilla ja erottuu huonosti. Harmaan PDF-export-ikkunan
-korjauksen Petri testasi samana iltana toimivaksi ("nyt ei
-ongelmaa"); GitHubia ei viela paivitetty.
+Petri: in a menu with a grey background the selection row
+has a white font and is hard to make out. Petri tested
+the grey PDF-export window fix as working the same
+evening ("nyt ei ongelmaa" / "no problem now"); GitHub
+had not yet been updated.
 
-Syy: valitun/korostetun rivin varit tulivat GTK-teemasta,
-ei NoteCasesta - koodissa ei asetettu valikon eika puun
-valintavareja lainkaan (vain normaalin tilan teksti/tausta
-Optionsista ja parillisten rivien vari). Harmaa teema antoi
-harmaalle riville valkoisen tekstin.
+Cause: the colours of the selected/highlighted row came
+from the GTK theme, not from NoteCase - the code did not
+set menu or tree selection colours at all (only the
+normal-state text/background from Options and the
+even-row colour). The grey theme gave a grey row white
+text.
 
-Korjaus:
-- src/main.cpp: InstallSelectionContrastStyle() ajetaan heti
-  gtk_init():n jalkeen, ennen ikkunoiden luontia. Sovelluksen
-  oma rc-tyyli "notecase-selection-contrast" asettaa
-  GtkMenuItem- ja GtkTreeView-valinnalle tumman sinisen
-  taustan #204a87 ja valkoisen tekstin tiloissa SELECTED,
-  ACTIVE ja PRELIGHT (bg/fg seka base/text). Kontrasti
-  noin 8,8:1. Normaali tila, omat teksti/taustavarit ja
-  parillisten rivien varit eivat muutu. Staattinen tyyli,
-  ei expose-kasittelijaa eika piirron takaisinkytkentaa.
-- src/TreeView.cpp: solmupuun tekstirendererin vari tulee
-  mallista (musta, linkilla sininen) foreground-set=TRUE:lla,
-  mika ohittaa tyylin text[SELECTED]-varin. Cell data
-  -funktio pakottaa valitun rivin tekstin valkoiseksi;
-  valitsemattomat rivit sailyttavat mallin varin.
-Testaus: uudet funktiot irrotettu oikeasta koodista ja
-syntax-tarkistettu stub-GTK:lla, rc-merkkijonon rakenne
-(sulkeet/lainausmerkit, molemmat widget_class-sidonnat)
-tarkistettu harnessilla. Oikeaa GTK2-kaannosta ei tehty
-taalla. Petrin testi: kaanna devx-puolella, aja main-
-puolella; avaa File/View-valikko ja liikuta korostusta
-rivien yli - korostettu rivi tumman sininen, teksti
-valkoinen ja selva. Sama solmupuun valitulla rivilla ja
-dialogien listoissa (esim. Node Attachments). Tarkista
-myos, etta normaali harmaa tausta ja oma taustavari
-Optionsista toimivat ennallaan eika ikkuna jaa harmaaksi.
-GitHubia ei paivitetty.
+Fix:
+- src/main.cpp: InstallSelectionContrastStyle() is run
+  immediately after gtk_init(), before the windows are
+  created. The application's own rc style
+  "notecase-selection-contrast" sets a dark blue
+  background #204a87 and white text for GtkMenuItem and
+  GtkTreeView selection in the SELECTED, ACTIVE and
+  PRELIGHT states (bg/fg and base/text). Contrast about
+  8.8:1. The normal state, own text/background colours
+  and even-row colours do not change. A static style, no
+  expose handler and no drawing feedback loop.
+- src/TreeView.cpp: the node tree text renderer's colour
+  comes from the model (black, blue for a link) with
+  foreground-set=TRUE, which overrides the style's
+  text[SELECTED] colour. The cell data function forces
+  the selected row's text to white; unselected rows keep
+  the model colour.
+Testing: the new functions were extracted from the real
+code and syntax-checked with stub GTK, the rc string
+structure (brackets/quotes, both widget_class bindings)
+checked with a harness. No real GTK2 build was done here.
+Petri's test: build on the devx side, run on the main
+side; open the File/View menu and move the highlight over
+the rows - the highlighted row dark blue, the text white
+and clear. The same on the selected node tree row and in
+dialog lists (e.g. Node Attachments). Also check that the
+normal grey background and own background colour from
+Options work as before and the window does not stay grey.
+GitHub was not updated.
 
 
-17.12.2026 Harmaa ikkuna PDF-exportissa
+17.12.2026 Grey window in PDF export
 ----------------------------------------
-Petri testasi taustalla ajettavan PDF-muunnoksen: PDF syntyi
-ja "PDF created" -dialogi sammui OK:lla, mutta NoteCase-
-ikkunaan tuli harmaa laatikko jo exportin kaynnistyksessa ja
-ikkuna jai jumiin harmaana.
+Petri tested the background PDF conversion: the PDF was
+created and the "PDF created" dialog closed with OK, but
+a grey box appeared in the NoteCase window already when
+the export started and the window stayed stuck grey.
 
-Syy (koodista): export ajettiin synkronisesti menu-callbackissa
-heti export-dialogin tuhoamisen jalkeen, joten dialogin alue
-ei ehtinyt piirtya ennen raskasta HTML-tallennusta. Tallennus
-pumppaa paasilmukkaa (RunLoop) ja 300 ms ajastin loi
-modaalisen "Saving file" -progressikkunan kesken tallennuksen.
-Lisaksi marginaalien expose-takaisinkytkenta (auditloeydos):
-textview expose jonotti marginien piirron joka exposella ja
-margin expose naytti/piilotti margin2:n, mika muutti
-allokaatiota ja laukaisi uuden exposen - silmukka saattoi
-pyorittaa paasilmukkaa ja jattaa ikkunan harmaaksi/jumiin.
+Cause (from the code): the export was run synchronously
+in the menu callback immediately after destroying the
+export dialog, so the dialog's area did not have time to
+be drawn before the heavy HTML save. Saving pumps the
+main loop (RunLoop) and a 300 ms timer created a modal
+"Saving file" progress window in the middle of saving.
+In addition, the margins' expose feedback loop (an audit
+finding): the textview expose queued the margins' drawing
+on every expose and the margin expose showed/hid margin2,
+which changed the allocation and triggered a new expose -
+the loop could spin the main loop and leave the window
+grey/stuck.
 
-Korjaus:
-- Export siirretaan idle-callbackiin: dialogi tuhotaan,
-  paaikkuna jonotetaan piirrettavaksi ja tyo alkaa vasta sen
-  jalkeen (GTK-piirrot ajetaan idlea korkeammalla
-  prioriteetilla). Toinen export kesken olevan aikana
-  ohitetaan. Exportin jalkeen paaikkuna piirretaan uudelleen.
-- Marginaalien expose-takaisinkytkenta katkaistu:
-  textview expose ei enaa jonota marginien piirtoa joka
-  exposella (vain kun harmaa "ei solmua" -tila muuttuu),
-  eika margin expose nayta/piilota margin2:ta. Margin2:n
-  naytto/piilotus hscrollbarin mukaan siirrettiin
-  textview_size_allocateen, vain tilan muuttuessa;
-  5 px margin muuttaa korkeutta, ei leveytta, joten se ei
-  laukaise itseaan uudelleen. MainWnd: margin2:n
-  app-paintable-asetus korjattu (oli margin1).
-- Progressikkuna ei ole enaa modaalinen ilman
-  peruutuspainiketta (vain haku peruutuksella on modaalinen);
-  sulkeminen jonottaa paaikkunan piirron.
-- Post-export-skripti kaynnistetaan argv-taulukolla
-  (g_spawn_async), ei komentorivina; kaynnistysvirhe
-  naytetaan dialogissa. Vanha komentorivimuotoinen
-  INI-merkinta toimii yha varalla.
-- Skriptin yad-dialogi keskelle ruutua (--center).
-Testaus: muutetut funktiot syntax-tarkistettu stub-GTK:lla
-irrotettuna oikeasta koodista, ProgressDlg stub-puulla,
-skripti vale-Chromiumilla (paluu 0,03 s, PDF taustalla,
-valilyonti nimessa ok). Oikeaa GTK2-kaannosta ei tehty taalla.
-Petrin testi: pura puhtaaseen kansioon, kaanna devx-puolella,
-kopioi tools/notecase-html-to-pdf.sh /usr/bin/-kansioon,
-Export HTML PDF-rastilla - ei harmaata laatikkoa, ikkuna
-pysyy kaytettavana, PDF-dialogi tulee taustalta.
-GitHubia ei paivitetty.
+Fix:
+- The export is moved to an idle callback: the dialog is
+  destroyed, the main window is queued for drawing and
+  the work only starts after that (GTK draws are run at
+  a higher priority than idle). A second export during
+  one in progress is skipped. After the export the main
+  window is redrawn.
+- The margins' expose feedback loop was cut: the
+  textview expose no longer queues the margins' drawing
+  on every expose (only when the grey "no node" state
+  changes), and the margin expose does not show/hide
+  margin2. Showing/hiding margin2 according to the
+  hscrollbar was moved to textview_size_allocate, only
+  when the state changes; the 5 px margin changes the
+  height, not the width, so it does not retrigger
+  itself. MainWnd: the margin2 app-paintable setting was
+  fixed (it was margin1).
+- The progress window is no longer modal without a
+  cancel button (only search with cancel is modal);
+  closing it queues the main window for drawing.
+- The post-export script is started with an argv array
+  (g_spawn_async), not as a command line; a start error
+  is shown in a dialog. An old command-line-form INI
+  entry still works as a fallback.
+- The script's yad dialog is centred on the screen
+  (--center).
+Testing: the changed functions were syntax-checked with
+stub GTK extracted from the real code, ProgressDlg with a
+stub tree, the script with a fake Chromium (return
+0.03 s, PDF in the background, a space in the name OK).
+No real GTK2 build was done here. Petri's test: unpack
+into a clean folder, build on the devx side, copy
+tools/notecase-html-to-pdf.sh to the /usr/bin/ folder,
+Export HTML with the PDF tick - no grey box, the window
+stays usable, the PDF dialog comes from the background.
+GitHub was not updated.
 
 
-17.12.2026 PDF-muunnos taustalle
+17.12.2026 PDF conversion to the background
 --------------------------------
-Petri testasi kovakoodatulla polulla
-(/usr/bin/notecase-html-to-pdf.sh) PDF-tulostuksen
-toimivaksi, mutta exportissa tuli jonkin verran
-jumitusta Chromiumin kaynnistyessa. Petri: ehdottomasti
-taustalla.
+Petri tested PDF printing with the hardcoded path
+(/usr/bin/notecase-html-to-pdf.sh) as working, but there
+was some freezing in the export when Chromium started.
+Petri: definitely in the background.
 
-Korjaus tools/notecase-html-to-pdf.sh:
-- Skripti irrottautuu heti taustalle (setsid, varalla
-  nohup) ja palaa valittomasti, NoteCase ei jumita.
-  stdin/stdout/stderr suljetaan, DISPLAY periytyy, joten
-  yad-onnistumis/virhedialogi ilmestyy vasta kun PDF on
-  valmis tai muunnos on epaonnistunut.
-- Lukko per kohde-PDF (/tmp/notecase-pdf-<hash>.lock):
-  saman exportin ajaminen uudelleen kesken muunnoksen ei
-  kaynnista toista Chromiumia, vaan ohitetaan lokiin
-  merkiten. Vanhentunut lukko (kuollut pid) siivotaan.
-- HTML:sta otetaan nopea snapshot ennen irrottautumista,
-  ettei uusi export muuta syotetta kesken muunnoksen.
-- Loki /tmp/notecase-pdf.log sailyy ennallaan.
-Testaus vale-Chromiumilla (3 s muunnos): skripti palasi
-0,02 s:ssa, PDF syntyi taustalla, duplikaatti ohitettiin
-(1 Chromium-ajo, 1 dialogi), lukko/snapshot siivottiin,
-uusi export valmistumisen jalkeen toimi. Virhetapaus:
-4 yritysta, virhedialogi taustalta, lukko siivottu.
-Oikeaa Chromiumia ei ole tassa ymparistossa; Petrin
-testi: kopioi skripti /usr/bin/-kansioon, chmod +x,
-Export HTML PDF-rastilla, NoteCase vapaa heti.
-GitHubia ei paivitetty.
+Fix in tools/notecase-html-to-pdf.sh:
+- The script detaches immediately to the background
+  (setsid, nohup as a fallback) and returns at once;
+  NoteCase does not freeze. stdin/stdout/stderr are
+  closed, DISPLAY is inherited, so the yad success/error
+  dialog only appears when the PDF is ready or the
+  conversion has failed.
+- A lock per target PDF (/tmp/notecase-pdf-<hash>.lock):
+  running the same export again during a conversion does
+  not start a second Chromium, but is skipped with a log
+  entry. A stale lock (dead pid) is cleaned up.
+- A quick snapshot is taken of the HTML before
+  detaching, so that a new export does not change the
+  input in the middle of the conversion.
+- The log /tmp/notecase-pdf.log remains unchanged.
+Testing with a fake Chromium (3 s conversion): the
+script returned in 0.02 s, the PDF was created in the
+background, a duplicate was skipped (1 Chromium run,
+1 dialog), the lock/snapshot were cleaned up, a new
+export after completion worked. Error case: 4 attempts,
+an error dialog from the background, the lock cleaned
+up. There is no real Chromium in this environment;
+Petri's test: copy the script to the /usr/bin/ folder,
+chmod +x, Export HTML with the PDF tick, NoteCase free
+immediately. GitHub was not updated.
 
 
-17.12.2026 PDF-luonti epaonnistui /usr/bin-skriptilla
+17.12.2026 PDF creation failed with the /usr/bin script
 ------------------------------------------------------
-Kovakoodattu INI toimi (Convert to PDF,
-/usr/bin/notecase-html-to-pdf.sh, EmbedCSS=1), mutta
-PDF-luonti antoi taas Chromium-virhedialogin, vaikka sama
-skripti /root-polusta oli toiminut (default.pdf syntyi).
-Tarkistettu: skriptin sisalto on sama molemmissa paikoissa
-(755, root, sama shebang), ja virhedialogi todistaa etta
-/usr/bin-skripti kaynnistyi - polku/oikeudet eivat siis
-ole vika.
+The hardcoded INI worked (Convert to PDF,
+/usr/bin/notecase-html-to-pdf.sh, EmbedCSS=1), but PDF
+creation again gave a Chromium error dialog, even though
+the same script from the /root path had worked
+(default.pdf was created). Checked: the script's content
+is the same in both places (755, root, same shebang),
+and the error dialog proves that the /usr/bin script
+started - so the path/permissions are not the fault.
 
-Todennakoinen syy on peritty ymparisto: skripti asetti
-vain HOME:n staging-kansioon, mutta XDG_RUNTIME_DIR,
-XDG_CACHE_HOME, XDG_CONFIG_HOME ja DBUS_SESSION_BUS_ADDRESS
-jaivat osoittamaan rootin kansioihin (/run/user/0,
-/root/.cache), joihin EasyOS:n chromium-wrapperin oma
-"chromium"-kayttaja ei paase. Virhe riippuu silloin siita,
-miten NoteCase kaynnistettiin, ei skriptin sijainnista.
+The likely cause is the inherited environment: the script
+only set HOME to the staging folder, but XDG_RUNTIME_DIR,
+XDG_CACHE_HOME, XDG_CONFIG_HOME and
+DBUS_SESSION_BUS_ADDRESS still pointed to root's folders
+(/run/user/0, /root/.cache), which EasyOS's
+chromium-wrapper's own "chromium" user cannot access. The
+error then depends on how NoteCase was started, not on
+the script's location.
 
-Korjaus tools/notecase-html-to-pdf.sh:
-- Selaimen ymparisto eristetaan staging-kansioon: HOME,
-  TMPDIR, XDG_RUNTIME_DIR, XDG_CACHE_HOME ja
-  XDG_CONFIG_HOME osoittavat sinne (777), D-Bus-osoite
-  pudotetaan (env -u).
-- --headless=new ensin, vanha --headless varalla;
-  --disable-crash-reporter ja --no-zygote lisatty.
-- Lokiin /tmp/notecase-pdf.log kirjoitetaan myos skriptin
-  polku/oikeudet, uid ja perityt XDG/DISPLAY-arvot, jotta
-  seuraava virhe nahdaan lokista suoraan.
-Testaus vale-Chromiumilla (simuloi wrapper-kayttajaa):
-vanha skripti epaonnistui rootin XDG-ymparistossa kaikilla
-4 yrityksella, korjattu onnistui stagingin kautta
-(valilyonti tiedostonimessa mukana). Oikeaa Chromiumia ei
-ole tassa ymparistossa; Petrin testi: kopioi skripti
-/usr/bin/-kansioon, chmod +x, Export HTML PDF-rastilla.
-Jos virhe toistuu, /tmp/notecase-pdf.log kertoo syyn.
-GitHubia ei paivitetty.
+Fix in tools/notecase-html-to-pdf.sh:
+- The browser's environment is isolated in the staging
+  folder: HOME, TMPDIR, XDG_RUNTIME_DIR, XDG_CACHE_HOME
+  and XDG_CONFIG_HOME point there (777), the D-Bus
+  address is dropped (env -u).
+- --headless=new first, old --headless as a fallback;
+  --disable-crash-reporter and --no-zygote added.
+- The script's path/permissions, uid and the inherited
+  XDG/DISPLAY values are also written to the log
+  /tmp/notecase-pdf.log, so that the next error can be
+  seen directly from the log.
+Testing with a fake Chromium (simulating the wrapper
+user): the old script failed in root's XDG environment
+on all 4 attempts, the fixed one succeeded via staging
+(a space in the file name included). There is no real
+Chromium in this environment; Petri's test: copy the
+script to the /usr/bin/ folder, chmod +x, Export HTML
+with the PDF tick. If the error recurs,
+/tmp/notecase-pdf.log tells the cause. GitHub was not
+updated.
 
 
-17.12.2026 PDF-oletus ei nakynyt Petrilla, korjaus
+17.12.2026 The PDF default did not appear for Petri, fix
 --------------------------------------------------
-Petri testasi kovakoodatun oletuksen: INI oli tyhja
-lisayksen osalta. Koodi tarkistettiin: EnsureExportDefaults
-ajetaan main():ssa heti INIn latauksen jalkeen ja tallentaa
-heti, INI luetaan ja kirjoitetaan samasta paikasta
-(~/.notecase/notecase.ini, GetIniFile), myohempi tallennus
-samasta muistissa olevasta INIsta ei pyyhi lisaysta, ja
-lisays oli paketissa (src/main.cpp). Harness oikealla
-IniFile-koodilla naytti tuoreen INIn saavan lisayksen.
-Todennakoinen syy: ajettu binari ei ollut uusi (vanha
-asennettu kopio main-puolella tai vanha prosessi tallensi
-INIn sulkeutuessaan uuden paalle).
+Petri tested the hardcoded default: the INI was empty
+regarding the addition. The code was checked:
+EnsureExportDefaults is run in main() immediately after
+loading the INI and saves immediately, the INI is read
+and written from the same place
+(~/.notecase/notecase.ini, GetIniFile), a later save from
+the same in-memory INI does not erase the addition, and
+the addition was in the package (src/main.cpp). A harness
+with the real IniFile code showed a fresh INI receiving
+the addition. Likely cause: the binary run was not new
+(an old installed copy on the main side or an old process
+saved the INI over the new one when closing).
 
-Varmuuden vuoksi oletus yksinkertaistettiin:
-- PostExportScript_1 on aina tasan kovakoodattu
-  /usr/bin/notecase-html-to-pdf.sh, ei enaa
-  kaannospuun tools/-polkua eika etsintaa. Testissa
-  skripti kopioidaan ensin /usr/bin/-kansioon
-  (paketissa/.petissa se tulee sielta).
-- Count=1 mutta tyhja ensimmainen merkinta taytetaan.
-- Kaynnistyksessa tulostetaan stderr-rivi
-  "NoteCase: Convert to PDF post-export default written
-  to <ini-polku>", kun lisays kirjoitetaan. Siita nakee,
-  etta binari on uusi ja mihin INIin kirjoitettiin.
-  Tallennusvirheesta tulee WARNING-rivi.
-Harness 12/12: tuore INI, myohempi tallennus sailyttaa,
-toinen kaynnistys ei muuta, EmbedCSS=0 sailyy, kayttajan
-oma skripti sailyy, tyhja merkinta tayttyy, vanhentunut
-/root-polku ohjataan /usr/bin-polkuun, puuttuva kansio
-luodaan. GitHubia ei paivitetty.
+To be safe, the default was simplified:
+- PostExportScript_1 is always exactly the hardcoded
+  /usr/bin/notecase-html-to-pdf.sh, no longer the build
+  tree's tools/ path or a search. In testing the script
+  is first copied to the /usr/bin/ folder (in the
+  package/.pet it comes from there).
+- Count=1 but an empty first entry is filled in.
+- At startup the stderr line "NoteCase: Convert to PDF
+  post-export default written to <ini path>" is printed
+  when the addition is written. From that one can see
+  that the binary is new and which INI was written to.
+  A save error produces a WARNING line.
+Harness 12/12: fresh INI, a later save preserves it, a
+second startup changes nothing, EmbedCSS=0 is preserved,
+the user's own script is preserved, an empty entry is
+filled in, a stale /root path is redirected to the
+/usr/bin path, a missing folder is created. GitHub was
+not updated.
 
 
-17.12.2026 PDF-export kovakoodattu oletukseksi
+17.12.2026 PDF export hardcoded as the default
 -----------------------------------------------
-"Convert to PDF" -post-export ei enaa ole kasin INIin
-lisattava asetus, joka katoaa INIn mukana. Skripti
-tools/notecase-html-to-pdf.sh (HTML -> PDF EasyOS:n
-Chromiumilla headless print-to-pdf, testattu toimivaksi
-17.12.2026) asennetaan paketin mukana pysyvaan paikkaan
-/usr/bin/notecase-html-to-pdf.sh (Makefile
-install/uninstall; polku vaihdettu Petrin pyynnosta
-17.12.2026 illalla ennen testausta, ei /usr/share/
-notecase/).
+The "Convert to PDF" post-export is no longer a setting
+to be added to the INI by hand, which disappears with the
+INI. The script tools/notecase-html-to-pdf.sh (HTML ->
+PDF with EasyOS's Chromium headless print-to-pdf, tested
+working 17.12.2026) is installed with the package in the
+permanent place /usr/bin/notecase-html-to-pdf.sh
+(Makefile install/uninstall; the path was changed at
+Petri's request on the evening of 17.12.2026 before
+testing, not /usr/share/notecase/).
 
-Kaynnistyksessa INIn latauksen jalkeen (src/main.cpp
+At startup after loading the INI (src/main.cpp
 EnsureExportDefaults):
-- Jos [Export] PostExportCount puuttuu tai on alle 1,
-  NoteCase luo oletuksen: PostExportCount=1,
-  PostExportTitle_1=Convert to PDF ja
-  PostExportScript_1 osoittamaan skriptiin, ja tallentaa
-  INIn heti. INIn poistaminen ei siis enaa vie PDF-exportia.
-- Skriptin polku etsitaan jarjestyksessa: asennettu
-  /usr/bin/notecase-html-to-pdf.sh (myos
-  /usr/local/bin/), ohjelman sijaintiin nahden
-  suhteelliset paikat (samassa kansiossa ohjelman
-  kanssa, ../tools/ eli kaannospuu, tools/), vanha
-  ~/notecase-html-to-pdf.sh. Jos skriptia
-  ei viela ole missaan, INI osoittaa asennettuun paikkaan,
-  joten se alkaa toimia heti kun paketti tuo skriptin.
-- Kayttajan omaa post-export-asetusta ei ylikirjoiteta.
-  Ainoa korjaus: jos oma "Convert to PDF" -merkinta
-  osoittaa kadonneeseen skriptiin (esim. vanha
-  /root/notecase-html-to-pdf.sh poistettu), polku
-  ohjataan loytyvaan skriptiin.
-- EmbedCSS=1 oletukseksi vain jos avainta ei ole
-  asetettu; nimenomainen EmbedCSS=0 sailyy.
-Export-dialogi ennallaan: rasti "Post-export script:" ja
-valikossa "Convert to PDF".
+- If [Export] PostExportCount is missing or below 1,
+  NoteCase creates the default: PostExportCount=1,
+  PostExportTitle_1=Convert to PDF and
+  PostExportScript_1 pointing to the script, and saves
+  the INI immediately. Deleting the INI therefore no
+  longer takes PDF export away.
+- The script's path is searched in this order: the
+  installed /usr/bin/notecase-html-to-pdf.sh (also
+  /usr/local/bin/), places relative to the program's
+  location (in the same folder as the program, ../tools/
+  i.e. the build tree, tools/), the old
+  ~/notecase-html-to-pdf.sh. If the script is not
+  anywhere yet, the INI points to the installed place,
+  so it starts working as soon as the package brings
+  the script.
+- The user's own post-export setting is not overwritten.
+  The only correction: if one's own "Convert to PDF"
+  entry points to a vanished script (e.g. the old
+  /root/notecase-html-to-pdf.sh removed), the path is
+  redirected to a script that is found.
+- EmbedCSS=1 as the default only if the key has not
+  been set; an explicit EmbedCSS=0 is preserved.
+The export dialog is unchanged: the "Post-export
+script:" tick and "Convert to PDF" in the menu.
 
-Testaus: harness oikeasta koodista irrotettuna oikealla
-IniFile/FilePath-koodilla, 15/15 lapi: tuore INI luo
-oletuksen ja tallentuu levylle, kayttajan oma skripti ja
-EmbedCSS=0 sailyvat, vanhentunut Convert to PDF -polku
-ohjataan uudelleen, count=0 orpoavaimet sailyvat,
-toinen kaynnistys ei muuta mitaan. Skriptin sh -n ok,
-asennuskomento testattu staging-kansioon. Ei kaannetty
-tassa ymparistossa (ei GTK2-devia); Petrin testi:
-poista INI, kaynnista, File > Export HTML
-Post-export script -rastilla.
+Testing: a harness extracted from the real code with the
+real IniFile/FilePath code, 15/15 passed: a fresh INI
+creates the default and is saved to disk, the user's own
+script and EmbedCSS=0 are preserved, a stale Convert to
+PDF path is redirected, count=0 orphan keys are
+preserved, a second startup changes nothing. The script's
+sh -n OK, the install command tested into a staging
+folder. Not built in this environment (no GTK2 dev);
+Petri's test: delete the INI, start, File > Export HTML
+with the Post-export script tick.
 
-17.12.2026 Ison skriptisolmun jumitus (net-setup.sh 65 kt)
+17.12.2026 Freezing of a large script node (net-setup.sh 65 kB)
 ----------------------------------------------------------
-Import /usr/local/bin/net-setup.sh (symlink tiedostoon
-/usr/local/network-wizard/net-setup.sh) jumitti NoteCasen.
-Symlink itsessaan ei ollut vika: fopen seuraa linkkia ja
-tiedosto luetaan oikein. Syy oli ison Bash-solmun
-suorituskyky: varitys muunsi jokaisen tokenin tavuoffsetin
-merkki-offsetiksi skannaamalla tekstin alusta (nelioellinen),
-ja spellcheck tarkisti koko skriptisolmun samalla tavalla.
+Importing /usr/local/bin/net-setup.sh (a symlink to the
+file /usr/local/network-wizard/net-setup.sh) froze
+NoteCase. The symlink itself was not the fault: fopen
+follows the link and the file is read correctly. The
+cause was the performance of a large Bash node: the
+highlighting converted each token's byte offset to a
+character offset by scanning the text from the start
+(quadratic), and spellcheck checked the whole script
+node in the same way.
 
-Korjaukset:
-- Varityksen ja spellcheckin tavu->merkki-muunnos on nyt
-  inkrementaalinen (tokenit/sanat jarjestyksessa).
-- Varitys ajetaan idle-ajastimella, ei synkronisesti
-  solmun vaihdossa/RefreshTextFormatissa; toistuvat kutsut
-  yhdistyvat yhdeksi kierrokseksi. Tagit ovat vain vareja
-  (ei bold/italic), joten ne eivat muuta rivien metriikkaa
-  eika rivitysta. Kokokatto 512 kt.
-- Spellcheck vaihe 3: koodisolmuja (Source language
-  bash/c/python) ei spellcheckata lainkaan, eika
-  kontekstivalikon ehdotuksia nayteta niissa. Tekstisolmu
-  tarkistetaan taas kun siihen palataan. Kokokatto 256 kt.
-- clear_formatting-ajastin yhdistetaan: yksi odottava
-  ajastin, ei yksi jokaista lisattya merkkia kohti.
+Fixes:
+- The byte->character conversion in highlighting and
+  spellcheck is now incremental (tokens/words in order).
+- Highlighting is run with an idle timer, not
+  synchronously on a node change/in RefreshTextFormat;
+  repeated calls are combined into one round. The tags
+  are only colours (no bold/italic), so they do not
+  change line metrics or wrapping. Size cap 512 kB.
+- Spellcheck phase 3: code nodes (Source language
+  bash/c/python) are not spellchecked at all, and no
+  context-menu suggestions are shown in them. A text node
+  is checked again when it is returned to. Size cap
+  256 kB.
+- The clear_formatting timer is combined: one pending
+  timer, not one per added character.
 (src/SyntaxHighlight.cpp, src/SpellCheck.cpp/.h,
 src/callbacks.cpp)
 
-Testaus: harness 69 kt:n Bash-skriptilla symlinkin kautta
-(aeaeoe-kommentteja mukana): symlink luki 68 991 tavua,
-lang=bash, 7 814 tokenia, tokenisointi 1,1 ms,
-inkrementaalinen offset-muunnos 0,2 ms kun vanha
-nelioellinen muunnos kesti 2 783 ms samalla tekstilla;
-offsetit tasmaavat vanhaan laskentaan. SpellSplitWords
-7 260 sanaa 1,4 ms. SyntaxHighlight.cpp ja
-SpellCheck.cpp syntax-tarkistettu stub-GTK:lla myos
-HAVE_ENCHANT-tilassa. Ei kaannetty tassa ymparistossa
-(ei GTK2-/enchant-devia); Petrin devx-kaannos ja
-main-ajo ovat varsinainen testi.
+Testing: a harness with a 69 kB Bash script through a
+symlink (with ä/ö comments): the symlink read 68,991
+bytes, lang=bash, 7,814 tokens, tokenisation 1.1 ms,
+incremental offset conversion 0.2 ms when the old
+quadratic conversion took 2,783 ms on the same text; the
+offsets match the old calculation. SpellSplitWords 7,260
+words 1.4 ms. SyntaxHighlight.cpp and SpellCheck.cpp
+syntax-checked with stub GTK also in HAVE_ENCHANT mode.
+Not built in this environment (no GTK2/enchant dev);
+Petri's devx build and main run are the real test.
 
-17.12.2026 Spellcheckin kieli: Auto ja kielivalikko
+17.12.2026 Spellcheck language: Auto and a language menu
 ----------------------------------------------------
-Vaihe 1, kieliresolveri: Auto lukee kielen jarjestyksessa
-LC_ALL, LC_MESSAGES, LANG ja ohittaa C/POSIX-arvot, joten
-LC_ALL=C ei piilota suomenkielista LANGia. Sanakirja
-pyydetaan kieliosalla suoraan (fi_FI -> fi) ilman
-fi_FI-probausta (enchant_broker_dict_exists), joka saattoi
-pilata voikon fi-sanakirjan avauksen; tarkka tagi (esim.
-en_GB) pyydetaan vain, jos enchant listaa sen asennetuksi.
-Varoitus naytetaan vain, jos avattu sanakirja on eri
-kielta kuin haluttu: fi_FI-locale ja fi-sanakirja eivat
-enaa anna turhaa varoitusta.
+Phase 1, language resolver: Auto reads the language in
+the order LC_ALL, LC_MESSAGES, LANG and skips C/POSIX
+values, so LC_ALL=C does not hide a Finnish LANG. The
+dictionary is requested directly by the language part
+(fi_FI -> fi) without fi_FI probing
+(enchant_broker_dict_exists), which could spoil opening
+the voikko fi dictionary; an exact tag (e.g. en_GB) is
+requested only if enchant lists it as installed. A
+warning is shown only if the opened dictionary is in a
+different language than wanted: an fi_FI locale and an fi
+dictionary no longer give an unnecessary warning.
 
-Vaihe 2, kielivalikko: View-valikkoon lisatty
-"Spellcheck language" -alavalikko: Auto (system) ja sen
-jalkeen asennetut sanakirjat enchantin listasta nimilla
-Finnish (fi), English (en_US) jne., myos muut kielet
-automaattisesti. Valinta tallentuu INIin
-Display/SpellCheckLang (tyhja = Auto). Vaihto avaa uuden
-sanakirjan ja tarkistaa nakyvan solmun uudelleen ilman
-uudelleenkaynnistysta, myos pois paalta vaihdettu kieli
-kayttaytyy nain seuraavassa kayttoonotossa. Jos valittua
-sanakirjaa ei enaa ole, pudotaan Autoon yhdella
-ilmoituksella. Valikko rakennetaan uudelleen avattaessa,
-koska kaynnistyslista ei aina sisalla kaikkia
-tarjoajia (voikon fi on puuttunut siita). Ilmoitukset
-naytetaan idle-callbackista, ei modaalina valikon
-aktivoinnin tai kaynnistyksen aikana.
-Ei solmukohtaista kielta eika koodisolmujen ohitusta
-(vaihe 3 erikseen, jos siihen ryhdytaan).
+Phase 2, language menu: a "Spellcheck language" submenu
+was added to the View menu: Auto (system) and after it
+the installed dictionaries from enchant's list with names
+Finnish (fi), English (en_US) etc., other languages also
+automatically. The choice is saved in the INI as
+Display/SpellCheckLang (empty = Auto). Switching opens a
+new dictionary and rechecks the visible node without a
+restart; a language switched while off also behaves this
+way at the next activation. If the chosen dictionary no
+longer exists, it falls back to Auto with one message.
+The menu is rebuilt when opened, because the startup list
+does not always contain all providers (voikko's fi has
+been missing from it). Messages are shown from an idle
+callback, not modally during menu activation or startup.
+No per-node language and no skipping of code nodes
+(phase 3 separately, if it is undertaken).
 (src/SpellCheck.cpp/.h, src/callbacks.cpp/.h,
 src/MainWnd.cpp)
 
-Testaus: harness feikki-enchantilla (myrkyttava
-fi_FI-probaus) ja stub-GTK:lla oikeasta koodista,
-29 tarkistusta lapi: Auto suomeksi ilman varoitusta
-myos LC_ALL=C, vaihto Englishiin ja takaisin Suomi/Auto,
-German, puuttuva valinta -> Auto yhdella ilmoituksella,
-fi_FI-kanonisointi, vanhentunut INI-valinta,
-LC_MESSAGES en_GB, ei sanakirjoja. Valikkokoodi
-syntax-tarkistettu stubilla. Ei kaannetty tassa
-ymparistossa (ei GTK2-/enchant-devia).
+Testing: a harness with a fake enchant (poisoning fi_FI
+probing) and stub GTK from the real code, 29 checks
+passed: Auto in Finnish without a warning also with
+LC_ALL=C, switching to English and back to Finnish/Auto,
+German, a missing choice -> Auto with one message, fi_FI
+canonicalisation, a stale INI choice, LC_MESSAGES en_GB,
+no dictionaries. The menu code syntax-checked with a
+stub. Not built in this environment (no GTK2/enchant
+dev).
 
-17.12.2026 Import-suodatin nayttaa paatteettomat skriptit
+
+17.12.2026 The import filter shows extensionless scripts
 ----------------------------------------------------------
-File > Import ei nayttanyt oletussuodattimella
-("All supported formats") Bash-skripteja ilman
-.sh-paatetta, vaikka shebang tunnistettiin tuonnissa.
-Nyt oletus- ja "Shell/C/Python source" -suodattimet
-nayttavat myos paatteettomat tiedostot sisaltotarkistuksella:
-shebang (sh/bash/python) tai teksti nakyy, binaarit
-(NUL-tavu ensimmaisissa 1024 tavussa) pysyvat piilossa.
-Kansiot nakyvat aina, tuetut paatteet kuvioilla kuten
-ennen. Tulos valimuistitetaan polku+mtime+koko-avaimella,
-avaus on ei-blokkaava ja tyyppi tarkistetaan fstatilla,
-joten FIFO tai sen symlink ei jumita dialogia.
+File > Import did not show Bash scripts without a .sh
+extension with the default filter ("All supported
+formats"), even though the shebang was recognised on
+import. Now the default and "Shell/C/Python source"
+filters also show extensionless files by a content check:
+a shebang (sh/bash/python) or text is shown, binaries
+(a NUL byte in the first 1024 bytes) stay hidden.
+Folders are always shown, supported extensions by
+patterns as before. The result is cached with a
+path+mtime+size key, opening is non-blocking and the
+type is checked with fstat, so a FIFO or its symlink
+does not freeze the dialog.
 (src/gui/FileDialog.cpp/.h, src/callbacks.cpp)
 
-Testaus: harness oikeasta koodista irrotettuna oikeilla
-tiedostoilla, 11 tarkistusta lapi (paatteeton sh- ja
-python-shebang, pelkka teksti, binaari piilossa, .sh
-kuvioille, .bashrc, kansio, FIFO ja FIFO-symlink
-piilossa, skripti-symlink, puuttuva tiedosto) seka
-20 000 valimuistiarviointia 0,046 s. Ei kaannetty tassa
-ymparistossa (ei GTK2-devia).
+Testing: a harness extracted from the real code with
+real files, 11 checks passed (extensionless sh and
+python shebang, plain text, binary hidden, .sh for the
+patterns, .bashrc, folder, FIFO and FIFO symlink hidden,
+script symlink, missing file) and 20,000 cache
+evaluations in 0.046 s. Not built in this environment
+(no GTK2 dev).
 
-17.12.2026 Word count -kaatuminen ja DnD-liite korjattu
+17.12.2026 Word count crash and DnD attachment fixed
 --------------------------------------------------------
-Calculate Word Count kaatoi NoteCasen: alkuperainen
-silmukka luki g_utf8_find_next_char()-kutsulla
-merkkijonon NUL-terminaattorin yli, koska nykyinen
-glib palauttaa osoittimen terminaattorin ohi.
-Laskenta pysahtyy nyt terminaattoriin, kelvoton
-UTF-8 kasitellaan erotinmerkkeina ja CRLF yhtena
-rivinvaihtona. (src/callbacks.cpp calc_word_count)
+Calculate Word Count crashed NoteCase: the original loop
+read past the string's NUL terminator with a
+g_utf8_find_next_char() call, because current glib
+returns a pointer past the terminator. The counting now
+stops at the terminator, invalid UTF-8 is treated as
+separator characters and CRLF as one line break.
+(src/callbacks.cpp calc_word_count)
 
-Tekstitiedoston raahaaminen liitteeksi ei toiminut:
-vahvistus kysyttiin, mutta tiedostoa ei liitetty.
-Syy: uri-list parsittiin poistamalla kiintea
-"file://" -etuliite, jolloin ROX-Filerin lahettama
-file://hostname/polku jatti hostnameen polkuun
-eika tiedostoa loytynyt. Parsinta on nyt yhteinen
-ParseUriListFiles-apuri (g_filename_from_uri),
-joka kasittelee file:///polku- ja
-file://hostname/polku-muodot, prosentti-escapet,
-CRLF/LF-rivit, kommentti- ja tyhjat rivit seka
-puuttuvan viimeisen rivinvaihdon; data rajataan
-selection_data->length-arvolla. Kaytossa molemmissa
-DnD-kasittelijoissa (tekstikentta ja liitedialogi).
-Tekstikentan kasittelijaan myos sama poistokorjaus
-kuin liitedialogissa: MOVE-poisto ja onnistuminen
-vasta Yes-vastauksen ja onnistuneen liittamisen
-jalkeen. (src/lib/FilePath.cpp/.h, src/callbacks.cpp,
+Dragging a text file as an attachment did not work: the
+confirmation was asked, but the file was not attached.
+Cause: the uri-list was parsed by removing a fixed
+"file://" prefix, so the file://hostname/path sent by
+ROX-Filer left the hostname in the path and the file was
+not found. Parsing is now a shared ParseUriListFiles
+helper (g_filename_from_uri), which handles the
+file:///path and file://hostname/path forms, percent
+escapes, CRLF/LF lines, comment and empty lines and a
+missing final line break; the data is limited by the
+selection_data->length value. In use in both DnD handlers
+(the text field and the attachment dialog). The text
+field handler also got the same deletion fix as the
+attachment dialog: MOVE deletion and success only after a
+Yes answer and successful attaching.
+(src/lib/FilePath.cpp/.h, src/callbacks.cpp,
 src/FileAttachmentDlg.cpp)
 
-Testaus: harness oikeasta koodista, 21 tarkistusta
-lapi (word count tyhja/yksi sana/aeaeoe/rivit/
-kelvoton UTF-8/200 000 sanaa; uri-list ROX-hostname,
-localhost, ei viimeista rivinvaihtoa, kaksi
-tiedostoa, pelkka polku, kommentit, http ohitetaan).
-FilePath.cpp syntax-tarkistettu glib-otsikoilla.
-Ei kaannetty tassa ymparistossa (ei GTK2-devia).
+Testing: a harness from the real code, 21 checks passed
+(word count empty/one word/äö/lines/invalid UTF-8/
+200,000 words; uri-list ROX hostname, localhost, no
+final line break, two files, plain path, comments, http
+skipped). FilePath.cpp syntax-checked with glib headers.
+Not built in this environment (no GTK2 dev).
 
-17.12.2026 Python-skriptien tunnistus ja Open in Geany
+17.12.2026 Python script detection and Open in Geany
 -------------------------------------------------------
-Import tunnistaa Python-skriptit samalla tavalla kuin
-Bash/C: .py-paate tai python-shebang ensimmaisella
-rivilla (#!/usr/bin/python, python3, env python3,
-myos paatteettomissa tiedostoissa) asettaa solmun
-Source language -kenttaan "python". Node Propertiesin
-Source language -listassa on nyt None / Bash / C /
-Python. Open in Geany avaa Python-solmun node.py-
-tiedostona, joten Geanyn Python-varitys toimii.
-NoteCaseen ei lisatty Python-varitysta; Geany hoitaa
-sen. Import-suodattimiin lisatty *.py.
+Import recognises Python scripts in the same way as
+Bash/C: a .py extension or a python shebang on the first
+line (#!/usr/bin/python, python3, env python3, also in
+extensionless files) sets the node's Source language
+field to "python". The Node Properties Source language
+list now has None / Bash / C / Python. Open in Geany
+opens a Python node as a node.py file, so Geany's Python
+highlighting works. No Python highlighting was added to
+NoteCase; Geany handles it. *.py was added to the import
+filters.
 (src/lib/FormatIOTxt.cpp/.h, src/lib/NoteDocument.cpp,
 src/NodePropertiesDlg.cpp/.h, src/callbacks.cpp)
 
-Testaus: tunnistuslogiikka harnessilla oikeasta
-lahdekoodista, 17 tarkistusta lapi (.py, shebang-muodot
-python/python3/env/-S/versionumero, bash ennallaan,
-perl ja pythonista eivat aseta kielta). Ei kaannetty
-tassa ymparistossa (ei GTK2-dev-kirjastoja).
+Testing: the detection logic with a harness from the
+real source code, 17 checks passed (.py, shebang forms
+python/python3/env/-S/version number, bash unchanged,
+perl and pythonista do not set a language). Not built in
+this environment (no GTK2 dev libraries).
 
 17.12.2026 Open in Geany
 ------------------------
-Edit-valikkoon lisatty "Open in Geany": nykyisen solmun
-teksti kirjoitetaan valiaikaistiedostoon (bash/sh/shell ->
-node.sh, c -> node.c, muu -> node.txt) ja avataan
-Geanyssa luettavaksi. Muutoksia ei tuoda automaattisesti
-takaisin; ne kopioidaan kasin Select All + paste.
-Jos Geanya ei loydy PATHista, naytetaan ilmoitus.
+"Open in Geany" was added to the Edit menu: the current
+node's text is written to a temporary file (bash/sh/shell
+-> node.sh, c -> node.c, other -> node.txt) and opened in
+Geany for reading. Changes are not brought back
+automatically; they are copied by hand with Select All +
+paste. If Geany is not found in PATH, a message is shown.
 (src/MainWnd.cpp, src/callbacks.cpp)
 
-17.12.2026 Liitteen drag-and-drop ei poista alkuperaisia peruutettaessa
+17.12.2026 Attachment drag-and-drop does not delete the originals on cancel
 ------------------------------------------------------------------------
-MOVE-pudotuksessa alkuperaiset tiedostot pyydetaan poistamaan
-vain, jos kayttaja hyvaksyy liittamisen ja kaikki tiedostot
-lisataan onnistuneesti. "No", peruutus tai avausvirhe ei
-poista alkuperaisia eika raportoi onnistumista lahteeelle.
+In a MOVE drop the original files are requested to be
+deleted only if the user accepts the attaching and all
+files are added successfully. "No", cancelling or an open
+error does not delete the originals and does not report
+success to the source.
 (src/FileAttachmentDlg.cpp)
 
-17.12.2026 Versio nimetty 2.0-easyos
+17.12.2026 Version named 2.0-easyos
 ------------------------------------
-Ohjelman versionimi muutettu 1.9.8:sta 2.0-easyos:ksi
-(src/config.h APP_VER_STR, Makefile VERSION). Muita
-muutoksia ei tehty; kevyt Bash/C-syntaksivaritys ja
-alla kirjatut alkuperaiset muutokset ennallaan.
+The program's version name was changed from 1.9.8 to
+2.0-easyos (src/config.h APP_VER_STR, Makefile VERSION).
+No other changes were made; the light Bash/C syntax
+highlighting and the original changes recorded below are
+unchanged.
 
-16.12.2026 Skripti- ja C-tiedostojen automaattinen tuonti
+16.12.2026 Automatic import of script and C files
 ----------------------------------------------------------
-File > Import tunnistaa nyt shell- ja C-lahdetiedostot itse,
-ilman kasin tehtavia valintoja. Tuotu tiedosto tulee yhdeksi
-solmuksi nykyisen dokumentin loppuun (undo toimii kuten
-muissakin tuonneissa), otsikkona tiedostonimi ja
-lahdekielikentta asetettuna, joten syntaksivaritys toimii
-heti.
+File > Import now recognises shell and C source files by
+itself, without manual choices. The imported file becomes
+one node at the end of the current document (undo works
+as in other imports), with the file name as the title and
+the source language field set, so syntax highlighting
+works immediately.
 
-Tunnistus:
-- Paate .sh/.bash -> kieli "bash", .c/.h -> kieli "c"
-  (isoja kirjaimia ei erotella).
-- Shebang ensimmaisella rivilla -> kieli "bash", myos
-  paatteettomissa tiedostoissa (EasyOS:n skriptit ovat
-  yleensa paatteettomia) ja .txt-tiedostoissa. Tunnistetaan
-  mm. #!/bin/sh, #!/bin/bash, #!/bin/ash, #!/usr/bin/env bash,
-  #!/usr/bin/env -S bash -e ja #!/bin/busybox sh.
-  Muut tulkit (esim. python3) eivat aseta kielta.
-- Paatteeton skripti valitaan Import-dialogin "All files"-
-  suodattimella; shebang tunnistetaan latauksessa ennen
-  "tuntematon formaatti" -kysymysta, joten kysymysta ei tule.
-  Paatteeton tiedosto ilman shebangia kysyy edelleen,
-  ladataanko se tekstina.
-- Import-suodattimiin lisatty *.sh|*.bash|*.c|*.h
-  ("All supported formats" ja oma "Shell/C source" -rivi).
+Detection:
+- Extension .sh/.bash -> language "bash", .c/.h ->
+  language "c" (case is not distinguished).
+- A shebang on the first line -> language "bash", also
+  in extensionless files (EasyOS scripts are usually
+  extensionless) and .txt files. Recognised e.g.
+  #!/bin/sh, #!/bin/bash, #!/bin/ash, #!/usr/bin/env bash,
+  #!/usr/bin/env -S bash -e and #!/bin/busybox sh.
+  Other interpreters (e.g. python3) do not set a language.
+- An extensionless script is chosen with the Import
+  dialog's "All files" filter; the shebang is recognised
+  on loading before the "unknown format" question, so no
+  question comes. An extensionless file without a shebang
+  still asks whether it is loaded as text.
+- *.sh|*.bash|*.c|*.h were added to the import filters
+  ("All supported formats" and its own "Shell/C source"
+  line).
 
-Sisalto:
-- Lahdetiedostoista poistetaan UTF-8 BOM ja CRLF/CR-
-  rivinvaihdot normalisoidaan LF:ksi. Muuten sisalto
-  sellaisenaan, myos shebang-rivi.
-- Binaaritiedosto (NUL-tavu) hylataan virheilmoituksella
-  eika dokumentti muutu; samoin virheellinen UTF-8
-  lahdetiedostossa. Tyhja skripti tuodaan tyhjana solmuna.
-- Tavallinen .txt-tuonti ennallaan (otsikko "New node",
-  sisalto koskematta), paitsi binaaritiedosto hylataan
-  nyt myos txt:na. .md/.opml-tuonti ennallaan.
+Content:
+- A UTF-8 BOM is removed from source files and CRLF/CR
+  line breaks are normalised to LF. Otherwise the
+  content as is, including the shebang line.
+- A binary file (NUL byte) is rejected with an error
+  message and the document does not change; likewise
+  invalid UTF-8 in a source file. An empty script is
+  imported as an empty node.
+- Ordinary .txt import unchanged (title "New node",
+  content untouched), except that a binary file is now
+  rejected also as txt. .md/.opml import unchanged.
 
-Muokatut tiedostot:
+Changed files:
 - src/lib/FormatIOTxt.cpp/.h: TxtDetectLanguage
-  (paate + shebang), TxtHasShellShebang, Load lukee
-  tiedoston ensin kokonaan ja validoi ennen dokumentin
-  tyhjentamista; solmun otsikko ja lahdekieli asetetaan.
+  (extension + shebang), TxtHasShellShebang, Load first
+  reads the file completely and validates it before
+  emptying the document; the node's title and source
+  language are set.
 - src/lib/NoteDocument.cpp: .sh/.bash/.c/.h -> FORMAT_TXT;
-  tuntematon paate + shell-shebang -> FORMAT_TXT ilman
-  kayttajakysymysta.
-- src/callbacks.cpp: Import-dialogin suodattimet.
+  unknown extension + shell shebang -> FORMAT_TXT
+  without a user question.
+- src/callbacks.cpp: the Import dialog filters.
 
-Testaus: ei kaannetty tassa ymparistossa (ei GTK2-dev-
-kirjastoja). Tunnistuslogiikka testattu harnessilla
-oikeasta lahdekoodista irrotettuna: 34 tarkistusta,
-kaikki lapi (paatteet, shebang-muodot myos env/busybox/
-CRLF/BOM, python-shebang ei aseta kielta, UTF-8-
-validointi, rivinvaihtojen normalisointi). Ensimmainen
-oikea kaannos Petrin koneella: make -j$(nproc), sitten
-File > Import paatteettomalle skriptille.
+Testing: not built in this environment (no GTK2 dev
+libraries). The detection logic was tested with a harness
+extracted from the real source code: 34 checks, all
+passed (extensions, shebang forms including env/busybox/
+CRLF/BOM, a python shebang does not set a language, UTF-8
+validation, line-break normalisation). The first real
+build on Petri's machine: make -j$(nproc), then
+File > Import on an extensionless script.
 
-16.12.2026 Syntaksivaritys Bashille ja C:lle
+16.12.2026 Syntax highlighting for Bash and C
 ---------------------------------------------
-Kevyt varitys koodisolmuille GtkTextTageilla, ei
-gtksourceviewia. Vain Bash ja C, ei muita kielia.
+Light highlighting for code nodes with GtkTextTags, no
+gtksourceview. Only Bash and C, no other languages.
 
-Kaytto: solmun ominaisuudet (Node Properties) >
-"Source language:" > None / Bash / C. Valinta tallentuu
-solmun olemassa olevaan lahdekielikenttaan
-(m_strSourceLanguage, arvot "", "bash", "c"), joten
-vanhat dokumentit aukeavat ennallaan. Vanhat arvot
-"sh"/"shell" tulkitaan Bashiksi, muut vanhat arvot
-nayttavat None-valinnan mutta sailyvat dokumentissa,
-kunnes kayttaja vaihtaa valintaa dialogissa.
-Oletus None. Solmua vaihdettaessa varitys seuraa
-solmun kielta; None poistaa tagit.
+Use: node properties (Node Properties) >
+"Source language:" > None / Bash / C. The choice is saved
+in the node's existing source language field
+(m_strSourceLanguage, values "", "bash", "c"), so old
+documents open unchanged. Old values "sh"/"shell" are
+interpreted as Bash, other old values show the None
+choice but are preserved in the document until the user
+changes the choice in the dialog. Default None. When the
+node is changed, the highlighting follows the node's
+language; None removes the tags.
 
-Varit (vaalea tausta):
-- avainsanat (myos C-tyypit ja Bashin yleiset
-  sisaiset komennot): sininen, lihavoitu
-- merkkijonot ja C:n merkkilitteraalit: tummanpunainen
-- kommentit: vihrea, kursivoitu
-- numerot: ruskeanoranssi
-- C:n esikasittelyrivit (#include, #define...): violetti
-- Bashin muuttujat ($VAR, ${VAR}, $#, $@... myos
-  lainausmerkkien sisalla): tumma syaani
+Colours (light background):
+- keywords (also C types and Bash's common built-in
+  commands): blue, bold
+- strings and C character literals: dark red
+- comments: green, italic
+- numbers: brownish orange
+- C preprocessor lines (#include, #define...): violet
+- Bash variables ($VAR, ${VAR}, $#, $@... also inside
+  quotes): dark cyan
 
-Toteutus:
-- Uudet src/SyntaxHighlight.h/.cpp: yksinkertainen
-  tokenizer (ei parseri), UTF-8-turvallinen (ei-ASCII
-  tavut tunnisteen osina, ei pilkota). C: // ja /* */
-  -kommentit, merkkijonot escapeineen, esikasittely
-  rivin alussa (myos jatkorivit). Bash: # vain sanan
-  alussa (ei ${#...} eika URL-fragmentti), '...'
-  kirjaimellinen, "..." muuttujineen.
-- Tagit luodaan kerran kaynnistyksessa ennen hyperlinkki-
-  ja kayttajan muotoilutageja, joten ne voittavat
-  etualan varin ristiriidassa. Tageissa ei ole
-  alleviivausta eika taustaa, joten oikeinkirjoituksen
-  aaltoviiva ei hairiinny. Tagien lisays/poisto ei
-  laukaise "changed"-signaalia, ei aseta dokumenttia
-  muokatuksi eika mene undo-historiaan (undo seuraa
-  vain lisays/poisto-operaatioita).
-- Uudelleenvaritys 400 ms viiveella muutoksen jalkeen
-  (debounce kuten spellcheck), vain nakyva solmu.
-  Yli 1 Mt teksti ohitetaan, ettei editori takeltele.
-- RefreshTextFormatin lopussa varitys asetetaan
-  uudelleen, koska sen remove_all_tags poistaa myos
-  synttaksitagit (solmun vaihto, liittaminen,
-  muotoilun undo/redo).
-- Export ja leikepoydan pelkka teksti eivat muutu:
-  tagit ovat vain nayttoa varten.
+Implementation:
+- New src/SyntaxHighlight.h/.cpp: a simple tokenizer
+  (not a parser), UTF-8 safe (non-ASCII bytes as part of
+  an identifier, not split). C: // and /* */ comments,
+  strings with escapes, preprocessor at the start of a
+  line (also continuation lines). Bash: # only at the
+  start of a word (not ${#...} or a URL fragment),
+  '...' literal, "..." with variables.
+- The tags are created once at startup before the
+  hyperlink and user formatting tags, so they win the
+  foreground colour in a conflict. The tags have no
+  underline or background, so the spellcheck wavy line
+  is not disturbed. Adding/removing tags does not
+  trigger a "changed" signal, does not mark the
+  document modified and does not go into the undo
+  history (undo only follows insert/delete operations).
+- Re-highlighting with a 400 ms delay after a change
+  (debounce like spellcheck), only the visible node.
+  Text over 1 MB is skipped so the editor does not
+  stutter.
+- At the end of RefreshTextFormat the highlighting is
+  set again, because its remove_all_tags also removes
+  the syntax tags (node change, pasting, formatting
+  undo/redo).
+- Export and plain text on the clipboard do not change:
+  the tags are only for display.
 
-Rajoitukset: Bashin heredoc ja $(...) lainausmerkkien
-sisalla varittyvat tavallisena tekstina/merkkijonona.
-C:n makroja ei jasenneta.
+Limitations: Bash heredoc and $(...) inside quotes are
+highlighted as ordinary text/a string. C macros are not
+parsed.
 
-Muokatut tiedostot:
-- src/SyntaxHighlight.h/.cpp (uudet)
-- src/NodePropertiesDlg.h/.cpp: "Source language:"
-  -valikko (None/Bash/C), m_strSourceLanguage
-- src/callbacks.cpp: kielen siirto dialogiin ja
-  takaisin (muutos merkitsee dokumentin muokatuksi,
-  aktiivinen solmu varittyy heti), RefreshTextFormat
-  asettaa varityksen
+Changed files:
+- src/SyntaxHighlight.h/.cpp (new)
+- src/NodePropertiesDlg.h/.cpp: "Source language:" menu
+  (None/Bash/C), m_strSourceLanguage
+- src/callbacks.cpp: transferring the language to the
+  dialog and back (a change marks the document modified,
+  the active node is highlighted immediately),
+  RefreshTextFormat sets the highlighting
 - src/MainWnd.cpp: syntax_init
-- Makefile: SyntaxHighlight.o OBJS-listaan ja saanto
+- Makefile: SyntaxHighlight.o in the OBJS list and a rule
 
-Testaus: ei kaannetty tassa ymparistossa (ei GTK2-dev-
-kirjastoja). Tokenizer testattu harnessilla oikeasta
-lahdekoodista: Bash- ja C-naytteet, kommentit ja
-merkkijonot toistensa sisalla, $#- ja ${VAR}-muodot,
-URL-fragmentti, aeaeoe, sulkemattomat merkkijonot/
-kommentit, tyhja teksti, kielinimien tulkinta; tokenit
-jarjestyksessa eivatka paallekkain. SyntaxHighlight.cpp
-syntax-tarkistettu stub-otsikoilla (g++ -fsyntax-only
--Wall -Wextra). Ensimmainen oikea kaannos Petrin
-koneella: make -j$(nproc).
+Testing: not built in this environment (no GTK2 dev
+libraries). The tokenizer was tested with a harness from
+the real source code: Bash and C samples, comments and
+strings inside each other, $# and ${VAR} forms, a URL
+fragment, äö, unclosed strings/comments, empty text,
+interpreting language names; the tokens are in order and
+not overlapping. SyntaxHighlight.cpp syntax-checked with
+stub headers (g++ -fsyntax-only -Wall -Wextra). The first
+real build on Petri's machine: make -j$(nproc).
 
-16.12.2026 Markdown- ja OPML-import
+
+16.12.2026 Markdown and OPML import
 ------------------------------------
-Tuonti File > Import -dialogista; tuodut solmut liitetaan
-nykyisen dokumentin loppuun kuten muissakin formaateissa
-(undo toimii). Virheellinen tai tyhja tiedosto antaa
-virheilmoituksen eika muuta dokumenttia: tiedosto jasennetaan
-ensin kokonaan, vasta sitten dokumentti korvataan.
+Import from the File > Import dialog; the imported nodes
+are attached to the end of the current document as in
+other formats (undo works). An invalid or empty file
+gives an error message and does not change the document:
+the file is parsed completely first, only then is the
+document replaced.
 
-Markdown (src/lib/FormatIOMarkdown.cpp, Load toteutettu):
-- Otsikot # .. ###### solmuiksi, seuraava teksti solmun
-  tekstiksi. Otsikkotasojen hyppaykset tasataan puuksi.
-- Syvemmat solmut: viennin **Otsikko**-rivi tunnistetaan
-  solmuksi. Vienti kirjoittaa nyt lisaksi nakymattoman
-  HTML-kommentin <!-- notecase-depth:N --> (ei nay
-  renderoidussa Markdownissa), jotta yli 6 tason syvyys
-  sailyy round-tripissa tarkasti. Ilman merkintaa lihavoitu
-  rivi tulkitaan solmuksi vain vientimuodossa (tyhja rivi
-  ennen ja jalkeen, edellinen solmu syvyydessa >= 5),
-  jolloin se asettuu syvyydelle 6.
-- Teksti ennen ensimmaista otsikkoa tulee juurisolmuksi
-  tiedoston nimella; otsikoton tiedosto yhdeksi solmuksi.
-- CRLF/CR, UTF-8 BOM, \#-escapetus puretaan, aidatut
-  koodilohkot (``` / ~~~) suojataan otsikkotulkinnalla.
-  Tekstin alun/lopun tyhjat rivit normalisoituvat pois.
-- Virheellinen UTF-8 tai tyhja tiedosto: virhe.
+Markdown (src/lib/FormatIOMarkdown.cpp, Load implemented):
+- Headings # .. ###### as nodes, the following text as
+  the node's text. Jumps in heading levels are levelled
+  into a tree.
+- Deeper nodes: the export's **Heading** line is
+  recognised as a node. Export now also writes an
+  invisible HTML comment <!-- notecase-depth:N --> (not
+  shown in rendered Markdown), so that depth over 6
+  levels is preserved exactly in a round-trip. Without
+  the marker a bold line is interpreted as a node only in
+  the export form (an empty line before and after, the
+  previous node at depth >= 5), in which case it is
+  placed at depth 6.
+- Text before the first heading becomes a root node with
+  the file's name; a file without headings as one node.
+- CRLF/CR, UTF-8 BOM, \# escaping is undone, fenced code
+  blocks (``` / ~~~) are protected from heading
+  interpretation. Empty lines at the start/end of text
+  are normalised away.
+- Invalid UTF-8 or an empty file: an error.
 
-OPML (src/lib/FormatIOOpml.cpp, Load toteutettu):
-- <outline text="_note">-sisakkaisyys puuksi. Myos
-  title/note-attribuutit ja elementin tekstisisalto
-  (myos CDATA) kelpaavat varalle.
-- Entiteetit puretaan (&amp; &lt; &gt; &quot; &apos;,
-  &#10; ja muut numeeriset). Tuntematon entiteetti,
-  rikkinainen XML, vaara juurielementti tai outlinejen
-  puuttuminen: virhe, dokumentti ei muutu.
-- UTF-16 BOM ja XML-julistuksen encoding muunnetaan
-  UTF-8:ksi g_convertilla; muunnoksen epaonnistuessa virhe.
-- Syvyysraja 1000 tasoa.
+OPML (src/lib/FormatIOOpml.cpp, Load implemented):
+- <outline text="_note"> nesting into a tree. Also the
+  title/note attributes and the element's text content
+  (also CDATA) are accepted as a fallback.
+- Entities are decoded (&amp; &lt; &gt; &quot; &apos;,
+  &#10; and other numeric ones). An unknown entity,
+  broken XML, a wrong root element or missing outlines:
+  an error, the document does not change.
+- A UTF-16 BOM and the XML declaration's encoding are
+  converted to UTF-8 with g_convert; if the conversion
+  fails, an error.
+- Depth limit 1000 levels.
 
-Muokatut tiedostot:
+Changed files:
 - src/lib/FormatIOMarkdown.cpp/.h, FormatIOOpml.cpp/.h:
-  Load toteutettu, Save ennallaan paitsi Markdown-viennin
-  syvyysmerkinta yli 6 tasolla.
-- src/lib/NoteDocument.cpp: Load-haarat FORMAT_MARKDOWN/
-  FORMAT_OPML (puuttuivat, tuonti olisi kaatunut tuntemattomaan
-  formaattiin), .markdown-paate tunnistetaan.
-- src/callbacks.cpp: Import-dialogin suodattimiin
-  *.md|*.markdown ja *.opml.
-- Open-dialogi ennallaan (vain .ncd/.nce); tuonti tapahtuu
-  Importin kautta nykyiseen dokumenttiin.
+  Load implemented, Save unchanged except for the
+  Markdown export depth marker over 6 levels.
+- src/lib/NoteDocument.cpp: Load branches
+  FORMAT_MARKDOWN/FORMAT_OPML (they were missing, import
+  would have crashed on an unknown format), the
+  .markdown extension is recognised.
+- src/callbacks.cpp: *.md|*.markdown and *.opml to the
+  Import dialog filters.
+- The Open dialog unchanged (only .ncd/.nce); import
+  happens through Import into the current document.
 
-Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-
-kirjastoja). Parserit testattu harnessilla oikeasta
-lahdekoodista irrotettuna: 70 tarkistusta, kaikki lapi.
-Mukana vientimuodon round-trip (myos syvyys 6-7, aeaeoe,
-tyhjat tekstit, samannimiset solmut, entiteetit),
-CRLF/BOM, otsikoton ja johdantoteksti, tasohyppaykset,
-koodiaidat, rikkinaiset OPML-tapaukset (13 kpl), syvyys
-100 ja yli 1000, 50 000 Markdown-solmua ja 20 000
-outlinea. Koko FormatIO-tiedostot syntax-tarkistettu
-stub-otsikoilla (g++ -fsyntax-only -Wall -Wextra).
-Ensimmäinen oikea käännös Petrin koneella: make -j$(nproc).
+Testing: not built in this environment (no GTK2 dev
+libraries). The parsers were tested with a harness
+extracted from the real source code: 70 checks, all
+passed. Including an export-form round-trip (also depth
+6-7, äö, empty texts, nodes with the same name,
+entities), CRLF/BOM, no headings and introductory text,
+level jumps, code fences, broken OPML cases (13 of them),
+depth 100 and over 1000, 50,000 Markdown nodes and 20,000
+outlines. The whole FormatIO files syntax-checked with
+stub headers (g++ -fsyntax-only -Wall -Wextra). The first
+real build on Petri's machine: make -j$(nproc).
 
-16.12.2026 Kuvien skaalaus nakymaan (display only)
+16.12.2026 Scaling images to the view (display only)
 --------------------------------------------------
-Iso upotettu kuva skaalataan tekstinakyman leveyteen
-kuvasuhde sailytteen, jos se on nakymaa leveampi.
-Pienet kuvat naytetaan sellaisinaan. Skaalaus on vain
-nayttamista varten: dokumenttiin tallennettu alkuperainen
-pixbuf (PixInfo.pixbuf) ei muutu, joten tallennus ja
-"Save picture" -vienti kayttavat alkuperaislaatuista kuvaa.
-Ikkunan koon muuttuessa nakyvan solmun kuvat skaalataan
-uudelleen 250 ms viiveella (debounce); korvaus tehdaan
-samoilla offseteilla, undo-/edited-signaalit estettyina,
-kursori/valinta ja modified-tila sailyvat. Jos nakyman
-leveytta ei viela tiedeta (kaynnistys), kuvaa ei skaalata;
-seuraava solmun naytto tai ikkunan koon muutos skaalaa.
-Huom: leikepoydalle kopioitu kuva on naytossa oleva
-skaalattu kopio, ei alkuperainen.
+A large embedded image is scaled to the text view's
+width preserving the aspect ratio if it is wider than the
+view. Small images are shown as they are. The scaling is
+only for display: the original pixbuf stored in the
+document (PixInfo.pixbuf) does not change, so saving and
+"Save picture" export use the original-quality image.
+When the window size changes, the visible node's images
+are rescaled with a 250 ms delay (debounce); the
+replacement is done at the same offsets, with undo/edited
+signals blocked, the cursor/selection and modified state
+are preserved. If the view's width is not known yet
+(startup), the image is not scaled; the next showing of
+the node or a window size change scales it. Note: an
+image copied to the clipboard is the scaled copy in the
+view, not the original.
 
-Muokatut tiedostot:
+Changed files:
 - src/TextView.h/.cpp: GetAvailableTextWidth (visible
-  rect miinus marginaalit), GetDisplayPictureWidth,
-  InsertPixbuf (skaalaa kopion, unref lisayksen jalkeen;
-  buffer pitaa oman viitteensa). size-allocate-signaali.
-- src/callbacks.cpp/.h: kaikki kuvanlisaykset
-  InsertPixbufin kautta; textview_size_allocate +
-  pic_rescale_timer uudelleenskaalaukseen.
-- src/DocActionPix.cpp: kuvan lisays ja redo
-  InsertPixbufin kautta (dialogin oma kokovalinta
-  sailytetaan tallennettavana kokona kuten ennen).
+  rect minus the margins), GetDisplayPictureWidth,
+  InsertPixbuf (scales a copy, unref after insertion; the
+  buffer keeps its own reference). size-allocate signal.
+- src/callbacks.cpp/.h: all image insertions through
+  InsertPixbuf; textview_size_allocate +
+  pic_rescale_timer for rescaling.
+- src/DocActionPix.cpp: image insertion and redo through
+  InsertPixbuf (the dialog's own size choice is preserved
+  as the size to be saved, as before).
 
-Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-
-kirjastoja). Skaalausmatematiikka testattu harnessilla
-(iso/pieni/tasan sopiva, tuntematon leveys, hyvin
-matala/korkea kuva). Ensimmäinen käännös Petrin
-koneella: make -j$(nproc).
+Testing: not built in this environment (no GTK2 dev
+libraries). The scaling mathematics was tested with a
+harness (large/small/exactly fitting, unknown width, a
+very low/high image). The first build on Petri's machine:
+make -j$(nproc).
 
-16.12.2026 Oikeinkirjoituksen tarkistus (enchant)
+16.12.2026 Spell checking (enchant)
 --------------------------------------------------
-Uudet tiedostot:
-- src/SpellCheck.h/.cpp: tarkistus enchant-kirjastolla
-  (libenchant-2). Vaarin kirjoitetut sanat alleviivataan
-  punaisella aaltoviivalla (PANGO_UNDERLINE_ERROR).
-  Tarkistus ajetaan 400 ms viiveella muutoksen jalkeen
-  (debounce), vain nykyisen solmun teksti. Oikealla
-  napilla kontekstivalikon ylalaidassa enintaan 8
-  korjausehdotusta; valinta korvaa sanan (undo toimii,
+New files:
+- src/SpellCheck.h/.cpp: checking with the enchant
+  library (libenchant-2). Misspelled words are underlined
+  with a red wavy line (PANGO_UNDERLINE_ERROR). The check
+  is run with a 400 ms delay after a change (debounce),
+  only the current node's text. With the right button, at
+  most 8 correction suggestions at the top of the context
+  menu; choosing one replaces the word (undo works,
   begin/end_user_action).
-  Sananpilkonta: aakkoset myos a/o-umlaut ja a-rengas,
-  heittomerkki/valiviiva sanan sisalla sailyy. Ohitetaan
-  numeron sisaltavat sanat, URL-osat (://, piste- ja
-  kauttaviivaosat) ja yksikirjaimiset sanat.
-  Kieli: LC_ALL/LANG (esim. fi_FI), sitten kieliosa (fi),
-  sitten en_US/en. Jos sanakirjaa ei loydy, naytetaan
-  viesti ja valinta perutaan; jos kaytetaan varakielta,
-  siita ilmoitetaan. Suomen sanakirja paketeista
-  libenchant-2-voikko + voikko-fi (Debianissa ei ole
-  hunspell-fi-pakettia).
+  Word splitting: letters including ä/ö umlauts and å, an
+  apostrophe/hyphen inside a word is preserved. Words
+  containing a number, URL parts (://, dot and slash
+  parts) and one-letter words are skipped.
+  Language: LC_ALL/LANG (e.g. fi_FI), then the language
+  part (fi), then en_US/en. If no dictionary is found, a
+  message is shown and the choice is cancelled; if a
+  fallback language is used, that is reported. The
+  Finnish dictionary from the packages
+  libenchant-2-voikko + voikko-fi (Debian has no
+  hunspell-fi package).
 
-Muokatut tiedostot:
-- Makefile: enchant-2 tunnistetaan pkg-configilla;
-  loytyessa LIBS += enchant-2 ja -DHAVE_ENCHANT.
-  Ilman enchantia käännös onnistuu, ominaisuus ja
-  valikkokohta jaavat pois. Ei updatesrcia/config.h-
-  mutointia. SpellCheck.o OBJS-listaan ja käännössääntö.
-- src/MainWnd.cpp: View-valikkoon "_Spellcheck"
-  (HAVE_ENCHANT), spellcheck_init, INI-asetuksen
-  Display/SpellCheck palautus (oletus pois).
-- src/callbacks.cpp/.h: on_spellcheck_activate
-  (tallentaa INIin, sanakirjan puuttuessa peruu valinnan),
-  set_spellcheck_activated, ehdotukset populate-popupissa.
+Changed files:
+- Makefile: enchant-2 is detected with pkg-config; when
+  found, LIBS += enchant-2 and -DHAVE_ENCHANT. Without
+  enchant the build succeeds, the feature and the menu
+  item are left out. No updatesrc/config.h mutation.
+  SpellCheck.o in the OBJS list and a build rule.
+- src/MainWnd.cpp: "_Spellcheck" in the View menu
+  (HAVE_ENCHANT), spellcheck_init, restoring the INI
+  setting Display/SpellCheck (default off).
+- src/callbacks.cpp/.h: on_spellcheck_activate (saves to
+  the INI, cancels the choice if the dictionary is
+  missing), set_spellcheck_activated, suggestions in
+  populate-popup.
 
-Käyttö: View > Spellcheck. Asetus tallentuu INIin.
+Use: View > Spellcheck. The setting is saved in the INI.
 
-Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-
-kirjastoja). Sananpilkonta testattu erillisella
-harnessilla oikeasta koodista: suomen aakkoset,
-URL-osat, numerosanat, don't, tyhja teksti.
-Ensimmäinen oikea käännös Petrin koneella:
-make -j$(nproc). Koneella enchant 2.8.2 ja vain en_US-
-sanakirja, joten suomen teksti tarkistuu englanniksi
-kunnes libenchant-2-voikko + voikko-fi asennetaan;
- ohjelma ilmoittaa tasta.
+Testing: not built in this environment (no GTK2 dev
+libraries). Word splitting was tested with a separate
+harness from the real code: Finnish letters, URL parts,
+number words, don't, empty text. The first real build on
+Petri's machine: make -j$(nproc). On the machine enchant
+2.8.2 and only an en_US dictionary, so Finnish text is
+checked in English until libenchant-2-voikko + voikko-fi
+are installed; the program reports this.
 
-16.12.2026 Vain GtkTextView, updatesrc poistettu
+16.12.2026 Only GtkTextView, updatesrc removed
 ------------------------------------------------
-Petrin päätös: tarjotaan vain GtkTextView-reitti.
-Gtksourceview-valinta poistettu kokonaan koodista, ei vain
-kytketty pois. Samalla poistettu make updatesrc -vaihe,
-joka muokkasi config.h:ta sedilla joka käännöksessä ja
-aiheutti kilpailutilanteen rinnakkaiskäännöksessä.
+Petri's decision: only the GtkTextView route is offered.
+The gtksourceview choice was removed completely from the
+code, not just switched off. At the same time the
+make updatesrc step was removed, which modified config.h
+with sed on every build and caused a race condition in a
+parallel build.
 
-Poistettu:
-- src/config.h: HAVE_GTKSOURCEVIEW-haara includeineen ja
-  HAVE_GNOME_VFS-maaritelma. Jaljelle jaivat ehdoitta
-  GtkTextView/GtkTextBuffer-makrot, INSTALL_PREFIX=/usr ja
-  DOC_DIR_PATH=/usr/share/doc/notecase/ kiinteina.
-- Kaikki HAVE_GTKSOURCEVIEW-lohkot: TextView.cpp/.h
-  (SetSourceLanguage, gtk_source_view_get_buffer-apuri),
-  callbacks.cpp/.h (on_show_line_numbers_activate,
-  lahdekielen paivitykset), MainWnd.cpp ("Line numbers"
-  -valikkokohta ja signaali), NodePropertiesDlg.cpp/.h
-  ("Source Language:" -valikko solmun ominaisuuksissa).
-- Kaikki HAVE_GNOME_VFS-lohkot: main.cpp (init/shutdown,
-  includet), _unx/ExecuteFile.cpp (GnomeVFS-namespace,
-  Open()-funktion VFS-haara). Jaljelle jai mime.types/
-  mailcap-pohjainen haara, joka oli kaytossa Trixiessa.
-- Makefile: gtksourceview- ja gnome-vfs-autodetect,
-  LIBS-lisaykset, updatesrc-kohde kokonaan ja sen
-  riippuvuudet (bin/notecase, pack, packdos, ipk, weexpc,
-  .PHONY). x11 sailytetty LIBSissa. Pelkka
-  "make -j$(nproc)" puhtaasta puusta riittaa; käännös ei
-  enaa muokkaa lahdetiedostoja.
-- Makefile.orig (patchin jaama) poistettu.
+Removed:
+- src/config.h: the HAVE_GTKSOURCEVIEW branch with its
+  includes and the HAVE_GNOME_VFS definition. Left were
+  the unconditional GtkTextView/GtkTextBuffer macros,
+  INSTALL_PREFIX=/usr and
+  DOC_DIR_PATH=/usr/share/doc/notecase/ as fixed values.
+- All HAVE_GTKSOURCEVIEW blocks: TextView.cpp/.h
+  (SetSourceLanguage, the gtk_source_view_get_buffer
+  helper), callbacks.cpp/.h
+  (on_show_line_numbers_activate, source language
+  updates), MainWnd.cpp (the "Line numbers" menu item
+  and signal), NodePropertiesDlg.cpp/.h (the
+  "Source Language:" menu in the node properties).
+- All HAVE_GNOME_VFS blocks: main.cpp (init/shutdown,
+  includes), _unx/ExecuteFile.cpp (the GnomeVFS
+  namespace, the VFS branch of the Open() function). Left
+  was the mime.types/mailcap-based branch, which was in
+  use on Trixie.
+- Makefile: gtksourceview and gnome-vfs autodetect, LIBS
+  additions, the updatesrc target completely and its
+  dependencies (bin/notecase, pack, packdos, ipk, weexpc,
+  .PHONY). x11 was kept in LIBS. A plain
+  "make -j$(nproc)" from a clean tree is enough; the
+  build no longer modifies source files.
+- Makefile.orig (a leftover of the patch) removed.
 
-Kayttoliittymasta poistui: syntaksivaritys, solmun
-"Source Language" -valinta ja View-valikon "Line numbers".
-Naista mikään ei ollut kaytossa Petrin koneella, koska
-gtksourceview-2.0 puuttuu, joten nakyva toiminta ei muutu.
-Solmun lahdekielikentta sailytettiin dokumenttimuodossa
-(NoteNode, HTML-viennin lang-attribuutti), joten vanhat
-dokumentit aukeavat ja kentta sailyy ominaisuuksia
-muokattaessa, sita ei vain nayteta eika muokata.
+Removed from the user interface: syntax highlighting, the
+node's "Source Language" choice and the View menu's
+"Line numbers". None of these was in use on Petri's
+machine, because gtksourceview-2.0 is missing, so the
+visible operation does not change. The node's source
+language field was preserved in the document format
+(NoteNode, the HTML export lang attribute), so old
+documents open and the field is preserved when editing
+properties; it is just not shown or edited.
 
-Riveja poistettu nettona 467 (src 372, Makefile 95).
-Tarkistus: grep -rniE 'gtksourceview|GtkSource|
-HAVE_GTKSOURCEVIEW|HAVE_GNOME_VFS|gnome-vfs|updatesrc'
-src Makefile ei anna tuloksia. Koko puussa maininnat
-jaivat vain docs/help.ncd:n muutoslokiin seka vanhoihin
-Windows-projektitiedostoihin NoteCase.vcproj ja
-NoteCase.dsp, joita Linux-käännös ei kayta.
+Lines removed net 467 (src 372, Makefile 95). Check:
+grep -rniE 'gtksourceview|GtkSource|HAVE_GTKSOURCEVIEW|
+HAVE_GNOME_VFS|gnome-vfs|updatesrc' src Makefile gives no
+results. In the whole tree mentions remained only in
+docs/help.ncd's changelog and in the old Windows project
+files NoteCase.vcproj and NoteCase.dsp, which the Linux
+build does not use.
 
-Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-
-kirjastoja). Diffit tarkistettu tiedostoittain; poistot
-ovat pelkkia aiemmin pois kytkettyja lohkoja ja
-else-haarat (GtkTextView, mime.types/mailcap) sailytettiin
-sellaisinaan. "make -n" nayttaa käännöskomennot ilman
-updatesrcia; sen libz.a-cp-virhe on kuivaharjoittelun
-sivuvaikutus (alikäännöstä ei ajeta -n:lla), ei taman
-muutoksen aiheuttama. Ensimmäinen oikea käännös Petrin
-koneella: make -j$(nproc) suoraan, ilman updatesrcia.
+Testing: not built in this environment (no GTK2 dev
+libraries). The diffs were checked file by file; the
+removals are only previously switched-off blocks and the
+else branches (GtkTextView, mime.types/mailcap) were
+preserved as they were. "make -n" shows the build
+commands without updatesrc; its libz.a cp error is a side
+effect of the dry run (a sub-build is not run with -n),
+not caused by this change. The first real build on
+Petri's machine: make -j$(nproc) directly, without
+updatesrc.
 
-16.12.2026 Markdown- ja OPML-export
+16.12.2026 Markdown and OPML export
 -----------------------------------
-Uudet tiedostot:
-- src/lib/FormatIOMarkdown.h/.cpp: Markdown-vienti (vain kirjoitus).
-  Otsikko puun syvyyden mukaan (# .. ######, syvemmät lihavoituna),
-  solmun teksti kappaleena, rivinvaihdot säilyvät, rivin alun '#'
-  escapetetaan (\#). UTF-8 sellaisenaan. Load ei tuettu.
-- src/lib/FormatIOOpml.h/.cpp: OPML 2.0 -vienti (vain kirjoitus).
-  <outline text="otsikko" _note="teksti"> sisäkkäin puun mukaan,
-  XML-escapetus (& < > " rivinvaihto, tab), UTF-8-julistus.
-  Tyhjä teksti: _note jätetään pois. Load ei tuettu.
+New files:
+- src/lib/FormatIOMarkdown.h/.cpp: Markdown export (write
+  only). A heading according to the tree depth
+  (# .. ######, deeper ones bolded), the node's text as a
+  paragraph, line breaks are preserved, a '#' at the
+  start of a line is escaped (\#). UTF-8 as is. Load not
+  supported.
+- src/lib/FormatIOOpml.h/.cpp: OPML 2.0 export (write
+  only). <outline text="heading" _note="text"> nested
+  according to the tree, XML escaping (& < > " line
+  break, tab), UTF-8 declaration. Empty text: _note is
+  left out. Load not supported.
 
-Muokatut tiedostot:
-- src/lib/NoteDocument.h: FORMAT_MARKDOWN=10, FORMAT_OPML=11.
-- src/lib/NoteDocument.cpp: includet, .md/.opml-tunnistus
-  GetFormatFromFileName:ssä, Save-haarat uusille formaateille.
+Changed files:
+- src/lib/NoteDocument.h: FORMAT_MARKDOWN=10,
+  FORMAT_OPML=11.
+- src/lib/NoteDocument.cpp: includes, .md/.opml detection
+  in GetFormatFromFileName, Save branches for the new
+  formats.
 - src/FileExportDlg.h: m_formats[6] -> [8].
-- src/FileExportDlg.cpp: formaattilistaan "Markdown file (*.md)" ja
-  "OPML file (*.opml)" ennen Standalone executablea (indeksi 5->7),
-  GetFormatCode-tapaukset 5/6/7. Samalla korjattu INI-rajatarkistus
-  (> -> >=), joka salli taulukon ulkopuolisen indeksin.
-  HUOM: vanha INI-arvo TargetFormat=5 tarkoitti ennen executablea,
-  nyt Markdownia; valinta pitää tehdä kerran uudelleen dialogissa.
-- Makefile: FormatIOMarkdown.o ja FormatIOOpml.o OBJS-listaan ja
-  käännössäännöt FormatIOTxt:n mallilla.
+- src/FileExportDlg.cpp: "Markdown file (*.md)" and
+  "OPML file (*.opml)" to the format list before
+  Standalone executable (index 5->7), GetFormatCode cases
+  5/6/7. At the same time the INI bounds check was fixed
+  (> -> >=), which allowed an index outside the array.
+  NOTE: the old INI value TargetFormat=5 previously meant
+  executable, now Markdown; the choice has to be made
+  once again in the dialog.
+- Makefile: FormatIOMarkdown.o and FormatIOOpml.o in the
+  OBJS list and build rules following the FormatIOTxt
+  model.
 
-Käyttö: File > Export, formaattilistasta Markdown tai OPML.
-Vientitapa (haara/solmu/koko dokumentti), tiedostonimen
-päätteen pakotus ja onnistumis-/virhepalaute toimivat kuten
-HTML/txt-viennissä, koska sama dialogi ja tallennuspolku.
+Use: File > Export, Markdown or OPML from the format
+list. The export scope (branch/node/whole document),
+forcing the file name extension and success/error
+feedback work as in HTML/txt export, because it is the
+same dialog and save path.
 
-Testaus: ei käännetty tässä ympäristössä (ei GTK2-dev-kirjastoja).
-Escapetusfunktiot testattu erillisellä harnessilla oikeasta
-lähdekoodista irrotettuna (#-escapetus, &<>" , rivinvaihto, tab,
-tyhjä merkkijono). OPML-sisäkkäisyyslogiikka tarkistettu
-peilaamalla algoritmi ja validoimalla tulos XML-parserilla
-(tyhjä, yksi solmu, haarautuminen, 8 tason syvyys).
-Ensimmäinen oikea käännös ja vientitesti Petrin koneella.
+Testing: not built in this environment (no GTK2 dev
+libraries). The escaping functions were tested with a
+separate harness extracted from the real source code
+(# escaping, &<>" , line break, tab, empty string). The
+OPML nesting logic was checked by mirroring the algorithm
+and validating the result with an XML parser (empty, one
+node, branching, 8 levels of depth). The first real build
+and export test on Petri's machine.
 
-Aiemmat muutokset (16.12.2026, ks. tutkimus-raportti.txt):
-- Barryn OE-patchit 01 (gcc44) ja 02 (gtksourceview-versio).
+Earlier changes (16.12.2026, see tutkimus-raportti.txt):
+- Barry's OE patches 01 (gcc44) and 02 (gtksourceview
+  version).
 - ExecuteFile.cpp: mutable GList* m_handle, return *this.
-- Makefile: x11 linkitykseen.
-- Rivitys oletuksena päällä, GTK_WRAP_WORD_CHAR.
+- Makefile: x11 into the linking.
+- Wrapping on by default, GTK_WRAP_WORD_CHAR.
