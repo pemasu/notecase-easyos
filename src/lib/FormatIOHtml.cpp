@@ -1247,15 +1247,15 @@ void FormatIO_HTML::WriteLevel(DocumentIterator &it, IOProcess &file, int nParen
 				{
 					FILE *pOut = fopen(szBuffer, "wb");
 					if(pOut){
-						int nSize = node.m_lstAttachments[i].nDataSize;
-						const char *szData = node.m_lstAttachments[i].m_strData.c_str();
+						int nSize = (int)node.m_lstAttachments[i].m_strData.size();
+						const char *szData = node.m_lstAttachments[i].m_strData.data();
 
 						int nPos = 0;
 						int nChunkSize = 2048;
 						int nLoopCnt = 0;
 						size_t nWritten = 0;
 
-						while(nPos < nSize-1){
+						while(nPos < nSize){
 							int nSaveStep  = min(nChunkSize, nSize-nPos);
 							nWritten = fwrite(szData+nPos, 1, nSaveStep, pOut);
 							if(nWritten != (size_t)nSaveStep)
@@ -1284,8 +1284,8 @@ void FormatIO_HTML::WriteLevel(DocumentIterator &it, IOProcess &file, int nParen
 
 				//write data as base64 encoded
 				CBase64 convert;
-				file.WriteString(convert.Encode(node.m_lstAttachments[i].m_strData.c_str(),
-												node.m_lstAttachments[i].nDataSize).c_str());
+				file.WriteString(convert.Encode(node.m_lstAttachments[i].m_strData.data(),
+												(int)node.m_lstAttachments[i].m_strData.size()).c_str());
 			}
 
 			file.WriteString("\">");
