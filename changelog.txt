@@ -1,6 +1,12 @@
 NoteCase 2.0-easyos - changelog
 ==========================
 
+18.12.2026 Changelog renamed
+----------------------------
+The changelog file was renamed from muutosloki.txt to
+changelog.txt after its translation into English.
+No code changes.
+
 17.12.2026 Save and PDF export data safety in error situations (build 2026-12-17e)
 ---------------------------------------------------------
 Lovable audit (Petri used lovable.dev tokens to audit the
