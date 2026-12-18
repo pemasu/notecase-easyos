@@ -1,6 +1,91 @@
 NoteCase 2.0-easyos - changelog
 ==========================
 
+18.12.2026 .txt attachments opened empty, bin/ in package
+----------------------------------------------------------
+View selected node attachments Open worked for PDF and
+.patch but a .txt attachment opened empty. The first
+mailcap text/plain entry is often a pager (less/more,
+needsterminal) or a quoted template (editor "%s"), and
+the new opener tried mailcap first for text files.
+
+Text-like attachments (txt, log, md, patch, diff, sh, c,
+py, ...) now open with defaulttexteditor/geany first,
+then xdg-open/gio, mailcap only as a later fallback.
+Mailcap parsing skips needsterminal/copiousoutput
+handlers, joins backslash-continued lines, and strips
+quotes around the %s placeholder before substituting the
+shell-quoted path, so the editor no longer gets a path
+with literal quotes in it.
+
+Attachment extraction loop fixed from nPos < nSize-1 to
+nPos < nSize (a 1-byte attachment extracted empty), in
+both Open and Save to file; Open now also verifies the
+written size before launching the opener.
+
+The test package now includes the bin/ directory
+(bin/readme.txt) that the Makefile needs; the previous
+package omitted it and make failed with
+"cannot create ./bin/GuiLanguage.o".
+
+Tested by Petri on EasyOS 18.12.2026: .sh and .txt
+attachments open in Geany with syntax colours, PDF and
+.patch open fine.
+
+18.12.2026 View selected node attachments + Open button
+---------------------------------------------------------
+View menu now has "View selected node attachments",
+opening the same Node attachments dialog as
+Edit > Node Attachments for the selected node.
+The dialog also has an Open button beside Add/Remove/
+Save to file/Close; Open (like double-clicking the row)
+extracts the selected attachment to the temp directory
+and opens it with the system opener (ExecuteFile).
+Edit menu unchanged.
+
+Tested by Petri on EasyOS 18.12.2026: View selected node
+attachments Open worked for PDF and .patch, and after the
+.txt fix above also for .txt and .sh in Geany.
+
+18.12.2026 PDF attachments open on double-click
+------------------------------------------------
+Double-clicking a node attachment opened a .txt file but
+not a .pdf on EasyOS. The opener (src/_unx/ExecuteFile.cpp)
+relied only on /etc/mime.types + /etc/mailcap, and when no
+handler was found there it tried to execute the file
+itself, which silently did nothing for a PDF.
+
+Open() now builds a list of opener attempts from programs
+that actually exist on the system and tries them in order,
+spawning in argv form without a shell. If an opener exits
+with an error shortly after starting, the next one is
+tried; a viewer/browser that stays running is left alone.
+For PDF: a PDF viewer first (defaultpdfviewer, evince,
+epdfview, atril, okular, qpdfview, zathura, mupdf, xpdf),
+then xdg-open, gio open, the mailcap handler, and finally
+defaultbrowser/chromium/firefox with a file:// URI, so a
+PDF opens in the browser if nothing else is installed.
+Web links try defaultbrowser before xdg-open, mailto:
+tries defaultemail, and other files keep the old mailcap
+behaviour first (so .txt opens as before), then xdg-open,
+gio open, and EasyOS default* helpers by extension
+(defaulttexteditor, defaultimageviewer, ...).
+
+Also fixed in the same file: the mime.types parser
+required a tab separator and missed space-separated
+entries, mailcap required "; " exactly, extensions were
+matched case-sensitively, and the mailcap command was
+built with sprintf into a fixed buffer with the path
+unquoted (now shell-quoted and parsed back to argv).
+
+Tested here with fake opener programs (no mailcap in this
+environment, like the EasyOS PDF case): a failing evince
+fell through to xdg-open with a space in the file name,
+with only defaultbrowser present the PDF opened as a
+file:// URI, .txt opened via xdg-open, and an https link
+via defaultbrowser. Tested by Petri on EasyOS 18.12.2026: PDF attachment
+opened on double-click.
+
 18.12.2026 Word wrap on by default also with a fresh INI
 ---------------------------------------------------------
 Word wrap was meant to be on by default, but with a new
