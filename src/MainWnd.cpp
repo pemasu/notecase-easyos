@@ -1241,6 +1241,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GtkWidget *picture1;
 	GtkWidget *remove_format1;
 	GtkWidget *attachments1;
+	GtkWidget *viewattachments1;
 	GtkWidget *geany1;
 	GtkTooltips *menutips;
 	GtkWidget *ontop1;
@@ -1736,6 +1737,10 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	if(nPos >= 0 && !g_shortcuts[nPos].IsEmpty())
 		gtk_widget_add_accelerator (wordcount1, "activate", accel_group, g_shortcuts[nPos].m_nKey, (GdkModifierType)g_shortcuts[nPos].GetModifierFlags(), (GtkAccelFlags)(GTK_ACCEL_VISIBLE));
 
+	viewattachments1 = gtk_menu_item_new_with_mnemonic (_("View selected node _attachments"));
+	gtk_widget_show (viewattachments1);
+	gtk_container_add (GTK_CONTAINER (menu3), viewattachments1);
+
 	//
 	// tree menu (start)
 	//
@@ -2121,6 +2126,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	g_signal_connect (GTK_OBJECT (picture1), "activate", G_CALLBACK(on_insert_picture_activate), NULL);
 	g_signal_connect (GTK_OBJECT (remove_format1), "activate", G_CALLBACK(on_remove_format_activate), NULL);
 	g_signal_connect (GTK_OBJECT (attachments1), "activate", G_CALLBACK(on_node_attachments_activate), NULL);
+	g_signal_connect (GTK_OBJECT (viewattachments1), "activate", G_CALLBACK(on_node_attachments_activate), NULL);
 	g_signal_connect (GTK_OBJECT (geany1), "activate", G_CALLBACK(on_open_in_geany_activate), NULL);
 
 	GLADE_HOOKUP_OBJECT (window1, menuitem1, "menuitem1");
@@ -2171,6 +2177,7 @@ void create_menu (GtkWidget *window1, GtkWidget *menubar1, GtkAccelGroup *accel_
 	GLADE_HOOKUP_OBJECT (window1, picture1, "picture1");
 	GLADE_HOOKUP_OBJECT (window1, remove_format1, "remove_format1");
 	GLADE_HOOKUP_OBJECT (window1, attachments1, "attachments1");
+	GLADE_HOOKUP_OBJECT (window1, viewattachments1, "viewattachments1");
 	GLADE_HOOKUP_OBJECT (window1, geany1, "geany1");
 	GLADE_HOOKUP_OBJECT (window1, menufull1, "menufull1");
 
