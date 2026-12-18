@@ -1,6 +1,27 @@
 NoteCase 2.0-easyos - changelog
 ==========================
 
+18.12.2026 Word wrap on by default also with a fresh INI
+---------------------------------------------------------
+Word wrap was meant to be on by default, but with a new
+or missing INI file it stayed off: the startup code read
+Display/WrapText without a default value, and a missing
+key set the value to false. The same applied to the
+"Wrap text" checkbox in Configure, so saving the options
+could write WrapText=0.
+
+Both places now read the key with default 1
+(MainWnd.cpp, OptionsDialog.cpp). With a fresh INI word
+wrap is on (GTK_WRAP_WORD_CHAR, long words and URLs
+included) and the Configure checkbox is ticked. An
+explicit WrapText=0 in the INI still turns wrap off,
+and WrapText=1 keeps it on, as before.
+
+Tested here with the real IniFile code: missing key ->
+on, WrapText=0 -> off, WrapText=1 -> on, INI without
+the key -> on. Petri tested on EasyOS 18.12.2026: wrap
+was on with a fresh INI.
+
 18.12.2026 Ghostscript fallback for PDF export
 -----------------------------------------------
 Petri asked whether the CUPS/Ghostscript packages already
