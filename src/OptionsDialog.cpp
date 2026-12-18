@@ -179,9 +179,9 @@ void OptionsDialog::OnDialogInit()
 	if(g_objIni.GetValue("Startup", "RegisterFormats", bRegisterFormats))
 		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(regformats_btn), bRegisterFormats);
 
-	bool bWrapText;
-	if(g_objIni.GetValue("Display", "WrapText", bWrapText))
-		gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(wraptext_btn), bWrapText);
+	bool bWrapText = true;
+	g_objIni.GetValue("Display", "WrapText", bWrapText, 1);
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(wraptext_btn), bWrapText);
 
 	bool bWrapTree;
 	if(g_objIni.GetValue("Display", "WrapTree", bWrapTree))
