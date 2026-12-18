@@ -1,6 +1,47 @@
 NoteCase 2.0-easyos - changelog
 ==========================
 
+18.12.2026 Attachment Save to file exact bytes
+-----------------------------------------------------
+Petri reported a 2049-byte attachment saved out as
+2614 bytes. The Save to file / Open extraction code adds
+no header and no base64 (base64 is only inside the .ncd
+document, and its encode/decode roundtrip is exact), so
+the extra bytes could only be the tail of an older,
+longer destination file or a stale cached size.
+
+Attachment writing now uses the real stored data size
+(m_strData.size()) instead of the cached nDataSize in
+Save to file, Open extraction, HTML export separate
+files and base64 document storage; the dialog Size
+column shows the real size too. Every chunk write is
+checked, and after Commit the file size on disk must
+equal the attachment size, otherwise the file is removed
+and an error is shown. File64::Open also ftruncates a
+truncated write target explicitly after opening, so a
+shorter attachment can never keep a longer file's tail.
+Adding an attachment (dialog and both drag-and-drop
+paths) now verifies the bytes read equal the file size.
+
+Harness with the real File64/Base64 code: sizes 0, 1, 2,
+2047, 2048, 2049, 4097 and 10000 (zero, binary and
+UTF-8 text data), saved over a pre-existing 2614-byte
+destination and through the base64 document roundtrip,
+all exact. Petri tested on EasyOS: a 2049-byte
+attachment now stays exactly 2049 bytes after
+Save to file.
+
+18.12.2026 Attachment last byte lost in HTML export
+-----------------------------------------------------
+The attachment extraction loop in HTML export
+(src/lib/FormatIOHtml.cpp) still used while(nPos < nSize-1),
+so an attachment whose size was 2049, 4097 or any
+2048-multiple + 1 bytes (also a 1-byte attachment) lost
+its last byte when written out beside the exported HTML.
+Fixed to while(nPos < nSize), matching the earlier
+FileAttachmentDlg fix in Open and Save to file.
+No nSize-1 loops remain in the source.
+
 18.12.2026 .txt attachments opened empty, bin/ in package
 ----------------------------------------------------------
 View selected node attachments Open worked for PDF and
