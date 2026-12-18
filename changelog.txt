@@ -1,6 +1,48 @@
 NoteCase 2.0-easyos - changelog
 ==========================
 
+18.12.2026 Ghostscript fallback for PDF export
+-----------------------------------------------
+Petri asked whether the CUPS/Ghostscript packages already
+preinstalled in EasyOS could also be used for PDF export,
+as a fallback without Chromium, and wanted to test it
+("testataan, hankala vain kokeilla").
+
+tools/notecase-html-to-pdf.sh now tries Ghostscript when
+no Chromium/Chrome is found or every browser attempt
+fails: HTML -> plain text (sed/awk, head/style/script and
+embedded base64 images dropped, headings/paragraphs/lists
+kept, common entities decoded) -> PostScript (built-in
+generator first, enscript/a2ps as fallback, A4 with word
+wrap) -> gs -sDEVICE=pdfwrite. EasyOS Ghostscript has no
+Courier/NimbusMonoPS font (invalidfont, blank PDF), so the
+text is set in DejaVu Sans found on disk and embedded in
+the PDF. UTF-8 is converted to Latin-1 with iconv when
+available so a-umlaut/o-umlaut print correctly. The
+fallback is text only: formatting and images are omitted,
+and the result dialog says so. A gs exit code other than
+0 is always a failure, and the produced PDF is verified
+by reading its text back (txtwrite) and rendering its ink
+box (bbox), so a blank page is never installed and the
+previous PDF is kept.
+
+Testing without removing Chromium:
+NOTECASE_PDF_FORCE_GS=1 forces the Ghostscript path,
+either for the script directly
+  NOTECASE_PDF_FORCE_GS=1 /usr/bin/notecase-html-to-pdf.sh file.html
+or by launching NoteCase with that variable set and
+exporting as usual. Background running, the per-PDF lock
+and keeping the previous PDF on failure are unchanged;
+the fallback also writes only into the staging dir and
+installs a verified PDF the same way as the browser path.
+
+Tested here with a fake gs, then by Petri on EasyOS
+18.12.2026: the first version produced a blank PDF
+because Ghostscript could not find Courier; with DejaVu
+Sans the forced Ghostscript path produced a readable
+68-page text PDF (119740 bytes) from the wag-profiles.sh
+document. GitHub updated with Petri's permission.
+
 18.12.2026 Changelog renamed
 ----------------------------
 The changelog file was renamed from muutosloki.txt to
