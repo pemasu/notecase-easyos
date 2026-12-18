@@ -350,9 +350,10 @@ void MainWindow::OnCreate()
 		if(bRegisterFormats)
 			register_extensions_check();
 
-	//restore text wrapping option
+	//restore text wrapping option (default on, also with a fresh INI;
+	//an explicit WrapText=0 in the INI still turns it off)
 	bool bWrapText = true;
-	g_objIni.GetValue("Display", "WrapText", bWrapText);
+	g_objIni.GetValue("Display", "WrapText", bWrapText, 1);
 	if(bWrapText)
 		set_wrap_activated(true);
 
