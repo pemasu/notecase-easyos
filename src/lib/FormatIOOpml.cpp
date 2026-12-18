@@ -723,7 +723,10 @@ int FormatIO_Opml::Save(const char *szFile, NoteDocument &doc)
 
 	fprintf(pOutFile, "  </body>\n</opml>\n");
 
+	bool bError = (0 != fflush(pOutFile)) || (0 != ferror(pOutFile));
 	if(0 != fclose(pOutFile))
+		bError = true;
+	if(bError)
 		return DOC_SAVE_ERROR;
 	return DOC_SAVE_OK;
 }

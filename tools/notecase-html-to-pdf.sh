@@ -27,6 +27,12 @@
 # browser's stderr. An empty or missing PDF counts as failure and
 # the next attempt is tried; exit 0 alone is never trusted.
 #
+# An existing PDF is never deleted up front. Every attempt writes
+# into the private staging dir; only a verified PDF is copied next
+# to the destination under a temporary name and then renamed over
+# the old PDF in one step. If every attempt fails (or the disk is
+# full), the previous PDF stays exactly as it was.
+#
 # Runs in the background: the first invocation detaches itself
 # (setsid/nohup) and returns at once so NoteCase stays responsive
 # while Chromium works; the yad result dialog appears only when
@@ -160,7 +166,9 @@ fi
 # snapshot on every exit path.
 printf '%s\n' "$$" >"$LOCK/pid" 2>/dev/null
 WORK=""
+TMPPDF=""
 cleanup() {
+    [ -n "$TMPPDF" ] && rm -f "$TMPPDF"
     [ -n "$WORK" ] && rm -rf "$WORK"
     [ -n "$NOTECASE_PDF_SNAPDIR" ] && rm -rf "$NOTECASE_PDF_SNAPDIR"
     if [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then
@@ -229,22 +237,42 @@ pdf_ok() {
     [ -s "$1" ] && [ "$(head -c 4 "$1" 2>/dev/null)" = "%PDF" ]
 }
 
+# install_pdf FILE: put a finished, verified PDF in place without
+# ever leaving the destination missing or half written. The copy
+# goes to a temporary name in the destination folder (same
+# filesystem), is verified again, and only then renamed over the
+# old PDF. On any failure the old PDF is left untouched.
+install_pdf() {
+    TMPPDF="$PDFDIR/.notecase-pdf.$$.tmp"
+    SRCSIZE="$(wc -c <"$1" | tr -d ' ')"
+    if cp "$1" "$TMPPDF" 2>>"$LOG" && pdf_ok "$TMPPDF" &&
+       [ "$(wc -c <"$TMPPDF" | tr -d ' ')" = "$SRCSIZE" ] &&
+       mv -f "$TMPPDF" "$PDF" 2>>"$LOG"; then
+        TMPPDF=""
+        return 0
+    fi
+    log "could not put the new PDF in place, previous PDF (if any) kept: $PDF"
+    rm -f "$TMPPDF"
+    TMPPDF=""
+    return 1
+}
+
 ATTEMPT=0
 # try_pdf BROWSER HEADLESS_FLAG HEADER_FLAG MODE
-# MODE=direct: original HTML path, PDF straight to destination
-#              (keeps relative CSS/image links working).
-# MODE=stage:  staging copy in $WORK, PDF moved to destination
-#              afterwards (works when the browser runs as the
-#              "chromium" user without access to /root).
+# MODE=direct: original HTML path (keeps relative CSS/image links
+#              working).
+# MODE=stage:  staging copy in $WORK (works when the browser runs
+#              as the "chromium" user without access to /root).
+# In both modes the browser writes the PDF into $WORK; the
+# destination is replaced only by install_pdf after verification.
 try_pdf() {
     ATTEMPT=$((ATTEMPT + 1))
     PROFILE="$WORK/profile.$ATTEMPT"
     mkdir -p "$PROFILE" && chmod 777 "$PROFILE"
+    OUT="$WORK/output.$ATTEMPT.pdf"
     if [ "$4" = "stage" ]; then
-        OUT="$WORK/output.$ATTEMPT.pdf"
         URL="file://$WORK/input.html"
     else
-        OUT="$PDF"
         URL="file://$(urlencode_path "$ABS")"
     fi
     rm -f "$OUT"
@@ -272,10 +300,7 @@ try_pdf() {
     [ -f "$OUT" ] && SIZE="$(wc -c <"$OUT" | tr -d ' ')"
     log "attempt $ATTEMPT: exit=$STATUS pdf_bytes=$SIZE"
     if pdf_ok "$OUT"; then
-        if [ "$4" = "stage" ]; then
-            cp "$OUT" "$PDF" || return 1
-        fi
-        return 0
+        install_pdf "$OUT" && return 0
     fi
     rm -f "$OUT"
     return 1
@@ -285,7 +310,6 @@ log "=== PDF export: $ABS -> $PDF (candidates:$CANDIDATES)"
 log "script=$0 uid=$(id -u) work=$WORK"
 ls -l "$0" >>"$LOG" 2>&1
 log "inherited XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-} XDG_CACHE_HOME=${XDG_CACHE_HOME:-} XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-} DISPLAY=${DISPLAY:-}"
-rm -f "$PDF"
 
 # Round 1: current headless mode, no header/footer.
 # Round 2: plain --headless and the old header flag spelling, in
@@ -316,5 +340,10 @@ done
 
 log "all attempts failed"
 TAIL="$(tail -n 8 "$LOG" 2>/dev/null)"
-notify "PDF export failed after $ATTEMPT attempts.\nHTML file kept:\n$ABS\nLog: $LOG\n$TAIL" dialog-error
+if [ -f "$PDF" ]; then
+    KEPT="\nPrevious PDF left unchanged:\n$PDF"
+else
+    KEPT=""
+fi
+notify "PDF export failed after $ATTEMPT attempts.\nHTML file kept:\n$ABS$KEPT\nLog: $LOG\n$TAIL" dialog-error
 exit 1

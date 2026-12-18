@@ -300,6 +300,10 @@ int FormatIO_EncHTML::Save(const char *szFile, NoteDocument &doc, bool bAppendMo
 	WriteDocContents(objFile);
 	objFile.Finalize();
 
+	//compression must have finished cleanly, else the stream is not readable
+	if(NULL != pZlibLayer && !pZlibLayer->IsStreamFinished())
+		return DOC_SAVE_ERROR;
+
 	//TOFIX update m_nOrigSize
 
 	// update item #5. compressed stream size (8 bytes)
@@ -324,6 +328,10 @@ int FormatIO_EncHTML::Save(const char *szFile, NoteDocument &doc, bool bAppendMo
 		nWritten = pFileLayer->m_file.Write((char *)&(nSize), sizeof(INT64));
 		ASSERT(sizeof(INT64) == nWritten);
 	}
+
+	//the save is successful only if every byte was written and reached the disk
+	if(!pFileLayer->m_file.Commit())
+		return DOC_SAVE_ERROR;
 
 	return DOC_SAVE_OK;
 }

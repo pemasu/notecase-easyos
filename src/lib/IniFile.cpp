@@ -109,8 +109,13 @@ bool IniFile::Save()
     EnsureDirExists(strDir);    //TOFIX check success
 
     //open the INI file for writing
+	//write to a temporary file first, the existing settings file is
+	//replaced only after the new one is completely on the disk
+	std::string strTmpPath(m_strPath);
+	strTmpPath += ".tmp";
+
 	File64 file;
-	if(!file.Open(m_strPath.c_str(), F64_WRITE|F64_OPEN_NEW|F64_OPEN_EXISTING))
+	if(!file.Open(strTmpPath.c_str(), F64_WRITE|F64_OPEN_NEW|F64_OPEN_EXISTING))
 	{
 		ASSERT(false);
 		return false;
@@ -137,6 +142,22 @@ bool IniFile::Save()
 
 		file.WriteString("\n");
     }
+
+	if(!file.Commit())
+	{
+		remove(strTmpPath.c_str());	//write failed, keep the old settings file
+		m_bDirty = true;
+		return false;
+	}
+#ifdef _WIN32
+	remove(m_strPath.c_str());	//rename can not replace an existing file here
+#endif
+	if(0 != rename(strTmpPath.c_str(), m_strPath.c_str()))
+	{
+		remove(strTmpPath.c_str());
+		m_bDirty = true;
+		return false;
+	}
 
     return true;
 }

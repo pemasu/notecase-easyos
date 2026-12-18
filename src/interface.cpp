@@ -691,5 +691,9 @@ bool copy_file(const char *szFrom, const char *szTo)
 	while((nRead = fileSrc.Read(szBuffer, sizeof(szBuffer))) > 0){
 		fileDst.Write(szBuffer, nRead);
 	}
+	if(nRead < 0 || !fileDst.Commit()){
+		TRACE("copy_file: failed to write file [%s]\n", szTo);
+		return false;
+	}
 	return true;
 }

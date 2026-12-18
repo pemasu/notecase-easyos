@@ -475,7 +475,10 @@ void on_save_file_clicked (GtkButton *button, gpointer user_data)
 				FormatIO_Base::RunLoop();
 		}
 
-		file.Close();
+		if(!file.Commit()){
+			remove(filename);	//do not leave an incomplete file behind
+			gtkMessageBox(_("Failed to save the file!"));
+		}
 	}
 }
 
@@ -716,7 +719,11 @@ void on_item_executed (GtkTreeView *treeview, GtkTreePath *path, GtkTreeViewColu
 			FormatIO_Base::RunLoop();
 	}
 
-	file.Close();
+	if(!file.Commit()){
+		remove(strTmp.c_str());	//do not open an incomplete file
+		gtkMessageBox(_("Failed to save the file!"));
+		return;
+	}
 
 	//TOFIX wait to delete the temp file, on_edit_picture_activate
 #ifdef _WIN32

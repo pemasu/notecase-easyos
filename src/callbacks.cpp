@@ -2402,7 +2402,20 @@ void export_document(const NoteDocument &document, int nExportMode, const std::s
 
 	}
 
-	doc.Save(strLocaleFile.c_str(), true, 0, NULL, nFormat);	//TOFIX TRACE errors
+	int nSaveRes = doc.Save(strLocaleFile.c_str(), true, 0, NULL, nFormat);
+	if(DOC_SAVE_OK != nSaveRes)
+	{
+		//failed export: report it and never post-process (e.g. convert
+		//to PDF) an incomplete file
+		std::string strMsg = _("Failed to save the file!");
+		strMsg += "\n";
+		strMsg += GetSaveErrorString(nSaveRes);
+		if(g_wnd.m_pWidget)
+			gtkMessageBox(strMsg.c_str(), GTK_BUTTONS_OK, GTK_MESSAGE_ERROR);
+		else
+			fprintf(stderr, "%s\n", strMsg.c_str());	//export from cmd line
+		return;
+	}
 
 	if(strPostProcessScript.size()>0){
 		TRACE("Call post-processing script: %s\n", strPostProcessScript.c_str());
@@ -4286,10 +4299,13 @@ gboolean autosave_timer(gpointer data)
 		EnsureNotTerminated(strDir);
 		EnsureDirExists(strDir);    //TOFIX check success
 
+		bool bAutosaved;
 		if(g_doc.IsEncrypted())
-			save_file(calculate_autosave_filename1(), false, true, g_doc.GetPassword());
+			bAutosaved = save_file(calculate_autosave_filename1(), false, true, g_doc.GetPassword());
 		else
-			save_file(calculate_autosave_filename(), false, true);
+			bAutosaved = save_file(calculate_autosave_filename(), false, true);
+		if(!bAutosaved)
+			g_doc.m_bModifiedSinceAutosave = true;	//not saved: try again on the next timer tick
 	}
 
 	return TRUE;

@@ -154,6 +154,7 @@ int FormatIO_HTML::Save(const char *szFile, NoteDocument &doc)
 	m_nExportImgCount = 0;
 	m_nExportAttCount = 0;
 	m_bExportOverwrite = false;
+	m_bExportError = false;
 
 	IOProcess objFile(MODE_WRITE);
 
@@ -169,6 +170,15 @@ int FormatIO_HTML::Save(const char *szFile, NoteDocument &doc)
 #endif
 
 	WriteDocContents(objFile);
+	objFile.Finalize();
+
+	//the save is successful only if every byte was written and reached the disk
+	if(!pFileLayer->m_file.Commit())
+		return DOC_SAVE_ERROR;
+
+	//a separately exported attachment or image file could not be written
+	if(m_bExportError)
+		return DOC_SAVE_ERROR;
 
 	return DOC_SAVE_OK;
 }
@@ -1248,6 +1258,8 @@ void FormatIO_HTML::WriteLevel(DocumentIterator &it, IOProcess &file, int nParen
 						while(nPos < nSize-1){
 							int nSaveStep  = min(nChunkSize, nSize-nPos);
 							nWritten = fwrite(szData+nPos, 1, nSaveStep, pOut);
+							if(nWritten != (size_t)nSaveStep)
+								m_bExportError = true;
 							nPos += nSaveStep;
 							nLoopCnt++;
 
@@ -1255,8 +1267,11 @@ void FormatIO_HTML::WriteLevel(DocumentIterator &it, IOProcess &file, int nParen
 								FormatIO_Base::RunLoop();
 						}
 
-						fclose(pOut);
+						if(0 != fclose(pOut))
+							m_bExportError = true;
 					}
+					else
+						m_bExportError = true;
 				}
 
 				//write link to file
@@ -1552,9 +1567,11 @@ void FormatIO_HTML::WriteLevel(DocumentIterator &it, IOProcess &file, int nParen
 
 						if(bWriteFile){
 							#if GTK_CHECK_VERSION(2,8,0) //new "compression" param TOFIX set proper version
-								gdk_pixbuf_save(pix.pixbuf, szPath, pix.bUsePNG? "png" : "jpeg", NULL, pix.bUsePNG? "compression" : NULL,  pix.bUsePNG? "9" : NULL, (char *)NULL);	//TOFIX check error
+								if(!gdk_pixbuf_save(pix.pixbuf, szPath, pix.bUsePNG? "png" : "jpeg", NULL, pix.bUsePNG? "compression" : NULL,  pix.bUsePNG? "9" : NULL, (char *)NULL))
+									m_bExportError = true;
 							#else
-								gdk_pixbuf_save(pix.pixbuf, szPath, pix.bUsePNG? "png" : "jpeg", NULL, (char *)NULL);	//TOFIX check error
+								if(!gdk_pixbuf_save(pix.pixbuf, szPath, pix.bUsePNG? "png" : "jpeg", NULL, (char *)NULL))
+									m_bExportError = true;
 							#endif
 						}
 
@@ -1639,9 +1656,11 @@ void FormatIO_HTML::WriteLevel(DocumentIterator &it, IOProcess &file, int nParen
 
 						if(bWriteFile){
 							#if GTK_CHECK_VERSION(2,8,0) //new "compression" param TOFIX set proper version
-								gdk_pixbuf_save(pix.pixbuf, szPath, pix.bUsePNG? "png" : "jpeg", NULL, pix.bUsePNG? "compression" : NULL,  pix.bUsePNG? "9" : NULL, (char *)NULL);	//TOFIX check error
+								if(!gdk_pixbuf_save(pix.pixbuf, szPath, pix.bUsePNG? "png" : "jpeg", NULL, pix.bUsePNG? "compression" : NULL,  pix.bUsePNG? "9" : NULL, (char *)NULL))
+									m_bExportError = true;
 							#else
-								gdk_pixbuf_save(pix.pixbuf, szPath, pix.bUsePNG? "png" : "jpeg", NULL, (char *)NULL);	//TOFIX check error
+								if(!gdk_pixbuf_save(pix.pixbuf, szPath, pix.bUsePNG? "png" : "jpeg", NULL, (char *)NULL))
+									m_bExportError = true;
 							#endif
 						}
 

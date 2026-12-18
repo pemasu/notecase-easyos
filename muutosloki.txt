@@ -1,6 +1,85 @@
 NoteCase 2.0-easyos - muutosloki
 ==========================
 
+17.12.2026 Tallennuksen ja PDF-viennin tietoturva virhetilanteissa (build 2026-12-17e)
+---------------------------------------------------------
+Lovable-audit (Petri kaytti lovable.dev-tokeneita koko
+source-koodin auditointiin): korjauksia lahinna
+tallennukseen ja PDF-exportointiin, muuten koodi
+toimivana. Patch tallennuskorjaukset.patch sovellettu
+18.12.2026 puhtaasti commitin 3b97c78 paalle (dry-run
+OK, ei hylkyja, ei ristiriitaa PDF/harmaa ikkuna
+-korjausten kanssa). Petri käänsi koodin itse ja
+NoteCase oli toimiva, PDF-export onnistui 18.12.2026.
+GitHubia ei paivitetty ilman Petrin lupaa.
+Auditoinnin kolme tietojen menetyksen riskia korjattu.
+
+1. NCD/HTML/NCE-tallennus ei enaa ilmoita onnistumisesta
+kirjoitusvirheen jalkeen. File64::Write kirjoittaa koko
+puskurin (jatkaa vajaan kirjoituksen jalkeen) ja muistaa
+virheen; uusi File64::Commit() tekee fsync + close ja
+palauttaa false, jos mikaan kirjoitus, fsync tai close
+epaonnistui. FormatIO_HTML::Save ja FormatIO_EncHTML::Save
+palauttavat DOC_SAVE_ERROR, jos Commit epaonnistuu (NCE:ssa
+myos jos zlib-virta ei paattynyt siististi). TXT/Markdown/
+OPML/EXE tarkistavat fflush/ferror/fclose. Virheessa
+NoteDocument::Save poistaa keskeneraisen tiedoston, vanha
+tiedosto ja "muokattu"-tila sailyvat ja kayttaja saa
+virheilmoituksen.
+
+2. Vanha .part ei enaa sotke seuraavaa tallennusta.
+NoteDocument::Save poistaa aiemman <kohde>.part-tiedoston
+ennen kirjoitusta, ja File64::Open katkaisee tiedoston
+(O_TRUNC), kun avataan F64_WRITE|F64_OPEN_NEW ilman lukua.
+Lisaksi vanhaa tiedostoa ei enaa poisteta ennen kuin uusi
+on paikallaan: Linuxissa rename korvaa sen yhdella
+askeleella (Windowsissa vanha poisto sailytetty). Jos
+.bak-varmuuskopion teko epaonnistuu, alkuperaista ei
+poisteta.
+
+3. PDF-vienti (tools/notecase-html-to-pdf.sh) ei enaa
+poista aiempaa PDF:aa etukateen. Selain kirjoittaa aina
+tyohakemistoon; vasta tarkistettu PDF kopioidaan kohteen
+viereen valiaikaisnimella ja vaihdetaan paikalleen mv:lla.
+Jos kaikki yritykset epaonnistuvat, vanha PDF jaa ennalleen
+ja ilmoitus kertoo sen. Lisaksi export_document nayttaa
+virheen eika kaynnista PDF-skriptia, jos HTML-vienti
+epaonnistui. copy_file palauttaa false kirjoitusvirheessa.
+
+4. Sama saanto muissa kirjoituskohdissa:
+- IniFile::Save (notecase.ini) kirjoittaa ensin .tmp-
+  tiedostoon ja vaihtaa sen paikalleen vasta onnistuneen
+  kirjoituksen jalkeen; ennen asetustiedosto tyhjennettiin
+  ensin ja levyn tayttyessa asetukset katosivat.
+- Automaattitallennus: epaonnistunut autosave yritetaan
+  uudelleen seuraavalla ajastinkierroksella (ennen
+  "muutettu autosaven jalkeen" -lippu nollattiin etukateen).
+- Liitteen tallennus tiedostoon ja liitteen avaus
+  (FileAttachmentDlg): kirjoitusvirhe ilmoitetaan ja
+  keskenerainen tiedosto poistetaan.
+- HTML-vienti erillisilla liite-/kuvatiedostoilla: jos
+  liitteen tai kuvan kirjoitus epaonnistuu, vienti
+  ilmoitetaan epaonnistuneeksi (m_bExportError).
+Tarkistettu lukemalla, ei muutettu: Save/Save As, New/Open/
+Close "tallenna ensin" -polut (kayttavat save_file-tulosta),
+salatuksi vaihdon "poista alkuperainen" (vain onnistuneen
+tallennuksen jalkeen), kuvan tallennus (tarkisti jo
+virheen). Kaatumislokin dumppi jatetty ennalleen
+(diagnostiikkaa, ei kayttajan dataa).
+
+Testattu: tests/save-safety/run.sh kaantaa oikean
+src/lib-koodin (GTK korvattu tyngilla) ja ajaa 61
+tarkistusta (normaali tallennus, vanha .part, kirjoitusvirhe
+tiedostokokorajalla, varmuuskopiot, HTML/TXT/MD/OPML,
+asetustiedosto): korjattu koodi 61/61, alkuperainen koodi
+29 virhetta. GUI-tiedostoja (callbacks.cpp, interface.cpp,
+FileAttachmentDlg.cpp, main.cpp) ei voitu kaantaa taalla.
+PDF-skripti testattu epaonnistuvalla, roskaa tuottavalla ja
+onnistuvalla selaimella seka oikealla Chromiumilla.
+Oikeaa GTK2-kaannosta ei tehty taalla, odottaa Petrin
+kaannosta ja testia EasyOS:ssa. GitHubia ei paivitetty.
+Kaynnistysrivi: "NoteCase: save-safety build 2026-12-17e".
+
 17.12.2026 Combo-valikon valittu rivi: musta teksti pakotettuna (build 2026-12-17d)
 ---------------------------------------------------------
 Petri: sininen kehys ei riita, jos valkoinen vari jaa

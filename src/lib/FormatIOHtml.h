@@ -61,6 +61,7 @@ protected:
 	int			m_nExportImgCount;	//gives exported images unique ID (name)
 	int			m_nExportAttCount;	//gives exported attachments unique ID (name)
 	bool		m_bExportOverwrite;	//auto overwrite all attachments and images
+	bool		m_bExportError;		//writing an exported attachment or image file failed
 };
 
 #endif

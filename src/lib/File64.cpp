@@ -33,6 +33,7 @@
 File64::File64()
 {
 	m_nFile	= -1;
+	m_bWriteError = false;
 }
 
 File64::~File64()
@@ -55,6 +56,8 @@ INT64 File64::FileSize(const char *szPath)
 
 bool File64::Open(const char *szPath, unsigned long nFlags)
 {
+	m_bWriteError = false;
+
 	int nOpenFlags = 0;
 	if(nFlags & F64_READ)
 		nOpenFlags |= O_RDONLY;
@@ -65,6 +68,10 @@ bool File64::Open(const char *szPath, unsigned long nFlags)
 	if(nFlags & F64_OPEN_NEW)
 		nOpenFlags |= O_CREAT;
 	if((nFlags & (F64_OPEN_NEW|F64_OPEN_EXISTING)) == (F64_OPEN_NEW|F64_OPEN_EXISTING))
+		nOpenFlags |= O_TRUNC;
+	//write-only "new file" must never keep the tail of an older, longer file
+	//(e.g. a stale .part file left behind by an interrupted save)
+	if((nFlags & F64_OPEN_NEW) && (nFlags & F64_WRITE) && !(nFlags & F64_READ))
 		nOpenFlags |= O_TRUNC;
 
  #ifdef O_LARGEFILE
@@ -146,13 +153,59 @@ int	File64::Write(const char *szBuffer, int nLen)
 {
 	ASSERT(IsOpen());
 
-	int nWritten;
+	//write everything: retry when interrupted, continue after a short write,
+	//remember any failure so that the save can be reported as failed
+	int nTotal = 0;
+	while(nTotal < nLen)
+	{
+		int nWritten = write(m_nFile, szBuffer + nTotal, nLen - nTotal);
+		if(nWritten < 0)
+		{
+			if(EINTR == errno)
+				continue;	// retry if interrupted
+			m_bWriteError = true;
+			return (nTotal > 0) ? nTotal : -1;
+		}
+		if(0 == nWritten)
+		{
+			m_bWriteError = true;	// no progress (should not happen)
+			return nTotal;
+		}
+		nTotal += nWritten;
+	}
 
-	nWritten = write(m_nFile, szBuffer, nLen);
-	while(-1 == nWritten && EINTR == errno)
-		nWritten = write(m_nFile, szBuffer, nLen);	// retry if interrupted
+	return nTotal;
+}
 
-	return nWritten;
+bool File64::HasWriteError() const
+{
+	return m_bWriteError;
+}
+
+bool File64::Commit()
+{
+	if(!IsOpen())
+		return false;
+
+	bool bOK = !m_bWriteError;
+
+#ifndef _WIN32
+	//push the data to the disk; some errors (disk full, I/O error) only show up here
+	int nRes = fsync(m_nFile);
+	while(-1 == nRes && EINTR == errno)
+		nRes = fsync(m_nFile);
+	//EINVAL/EROFS: target does not support syncing (pipe, special file), not a data error
+	if(-1 == nRes && EINVAL != errno && EROFS != errno)
+		bOK = false;
+#endif
+
+	if(0 != close(m_nFile))
+		bOK = false;
+	m_nFile = -1;
+
+	if(!bOK)
+		m_bWriteError = true;
+	return bOK;
 }
 
 INT64 File64::Seek(INT64 offset)

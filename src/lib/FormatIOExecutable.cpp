@@ -141,7 +141,13 @@ int FormatIO_Executable::Save(const char *szFile, NoteDocument &doc)
 	// next append the document
 	//
 	INT64 nDocStartPos = ftell(pOut);
-	fclose(pOut);
+	bool bCopyError = (0 != fflush(pOut)) || (0 != ferror(pOut));
+	if(0 != fclose(pOut))
+		bCopyError = true;
+	if(bCopyError){
+		remove(szFile);	//remove output file on error
+		return DOC_SAVE_ERROR;
+	}
 
 	//Document is always in stored in EncHtml format (because it is compressed)
 	//if user does not have a password we use default one "NOTECASE"
@@ -172,7 +178,13 @@ int FormatIO_Executable::Save(const char *szFile, NoteDocument &doc)
 
 	//write "magic" letters to mark embedded document
 	nWritten = fwrite("NOTECASE", strlen("NOTECASE"), 1, pOut);
-	fclose(pOut);
+	bool bTailError = (0 != fflush(pOut)) || (0 != ferror(pOut));
+	if(0 != fclose(pOut))
+		bTailError = true;
+	if(bTailError){
+		remove(szFile);	//remove output file on error
+		return DOC_SAVE_ERROR;
+	}
 
 #ifndef _WIN32
 	//set default file permission (note that chmod(755) would faild for me)

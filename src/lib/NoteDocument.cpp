@@ -439,6 +439,9 @@ int NoteDocument::Save(const char *szPath, bool bRememberPath, int nBackupFiles,
 	std::string strTargetPath(szPath);
 	if(bTwoStepSave){
 		strTargetPath += ".part";	//partial file
+
+		//never continue into a .part file left by an earlier interrupted save
+		g_remove(strTargetPath.c_str());
 	}
 	else
 	{
@@ -574,26 +577,38 @@ int NoteDocument::Save(const char *szPath, bool bRememberPath, int nBackupFiles,
 				bool bRes = (0 == g_rename(szPath, szPathBak));
 				if(!bRes)
 				{
-					//error creating backup file
-					ASSERT(FALSE);
-					g_remove(szPath);
+					//error creating backup file: keep the old document where it is,
+					//the rename below replaces it only when the new file is in place
+				#ifdef _WIN32
+					g_remove(szPath);	//rename can not replace an existing file here
+				#endif
 				}
 			}
 			else
 			{
-				//quick FIX: delete target file if it already exists
-				//TOFIX more precise fix would be to test/fix file open flags when saving
+			#ifdef _WIN32
+				//rename can not replace an existing file here
 				g_remove(szPath);
+			#endif
+				//elsewhere the rename below replaces the old file atomically,
+				//so the old document is never deleted before the new one is in place
 			}
 
 			//move temporary file to target path
 			bool bRes = (0 == g_rename(strTargetPath.c_str(), szPath));
 			if(!bRes)
-				return DOC_SAVE_ERR_OVERWRITE; // Failed to owerwrite target file
+				return DOC_SAVE_ERR_OVERWRITE; // Failed to owerwrite target file (new content stays in .part)
 		}
 
 		if(bRememberPath)
 			SetModified(false);	//just saved to known location
+	}
+	else if(DOC_SAVE_ABORTED != nSaveRes)
+	{
+		//failed save: remove the incomplete output so it can never be taken
+		//for a valid document; with two step saving the old file is untouched,
+		//document stays marked as modified
+		g_remove(strTargetPath.c_str());
 	}
 
 	return nSaveRes;

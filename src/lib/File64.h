@@ -40,6 +40,11 @@ public:
 
 	bool IsOpen() const;
 
+	//true if any Write() on this file failed or was incomplete (sticky until next Open)
+	bool HasWriteError() const;
+	//flush data to disk and close; returns false if any write, the flush or the close failed
+	bool Commit();
+
 	void Flush();
 	virtual int	Read(char *szBuffer, int nLen);
 	virtual int	Write(const char *szBuffer, int nLen);
@@ -53,6 +58,7 @@ public:
 
 protected:
 	int m_nFile;
+	bool m_bWriteError;
 };
 
 #endif // FILE64_H__

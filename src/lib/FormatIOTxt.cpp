@@ -368,6 +368,10 @@ int FormatIO_Txt::Save(const char *szFile, NoteDocument &doc)
 		//fprintf(pOutFile, "%s\n\n", theNote.GetText().c_str());
 	}
 
-	fclose(pOutFile);
+	bool bError = (0 != fflush(pOutFile)) || (0 != ferror(pOutFile));
+	if(0 != fclose(pOutFile))
+		bError = true;
+	if(bError)
+		return DOC_SAVE_ERROR;
 	return DOC_SAVE_OK;
 }

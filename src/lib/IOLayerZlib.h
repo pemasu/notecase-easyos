@@ -31,6 +31,9 @@ public:
 	virtual int  Process(char *szBuffer, int nLen);
 	virtual int  Finalize();
 
+	//true once the compressed stream was completed without error (after Finalize)
+	bool IsStreamFinished() const { return (Z_STREAM_END == m_err); }
+
 protected:
 	int Read(char *szBuffer, int nLen);
 	int Write(char *szBuffer, int nLen);
