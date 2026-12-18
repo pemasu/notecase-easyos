@@ -6664,6 +6664,11 @@ void drag_data_received_handl(GtkWidget *widget, GdkDragContext *context, gint x
 					file.Close();
 
 					info.nDataSize = info.m_strData.size();
+					if(File64::FileSize(lstFiles[i].c_str()) >= 0 &&
+					   File64::FileSize(lstFiles[i].c_str()) != info.nDataSize){
+						gtkMessageBox(_("Failed to open input file!"));
+						continue;
+					}
 					info.m_strName = lstFiles[i];
 					std::string::size_type nPos = info.m_strName.find_last_of("\\/");
 					if(nPos != std::string::npos){
