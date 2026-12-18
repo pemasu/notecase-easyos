@@ -82,7 +82,7 @@ void FileAttachmentDlg::Create()
 		//std::string strName = g_doc.GetNodeByIdx(m_nNodeIdx).m_lstAttachments[i].m_strName;
 		gtk_list_store_set (store, &iter,
 							0, g_doc.GetNodeByIdx(m_nNodeIdx).m_lstAttachments[i].m_strName.c_str(),
-							1, g_doc.GetNodeByIdx(m_nNodeIdx).m_lstAttachments[i].nDataSize,
+							1, (int)g_doc.GetNodeByIdx(m_nNodeIdx).m_lstAttachments[i].m_strData.size(),
 							-1);
 	}
 
@@ -337,6 +337,11 @@ void on_add_file_clicked (GtkButton *button, gpointer user_data)
 		file.Close();
 
 		info.nDataSize = info.m_strData.size();
+		if(File64::FileSize(filename) >= 0 &&
+		   File64::FileSize(filename) != info.nDataSize){
+			gtkMessageBox(_("Failed to open input file!"));
+			return;
+		}
 		info.m_strName = filename;
 		std::string::size_type nPos = info.m_strName.find_last_of("\\/");
 		if(nPos != std::string::npos){
@@ -475,19 +480,25 @@ void on_save_file_clicked (GtkButton *button, gpointer user_data)
 		//show wait dialog (only if not from cmd line)
 		ProgressDlg dlg(200, _("Saving file. Please wait..."), window1);
 
-		int nSize = g_doc.GetNodeByIdx(pDlg->m_nNodeIdx).m_lstAttachments[nSelRow].nDataSize;
-		const char *szData = g_doc.GetNodeByIdx(pDlg->m_nNodeIdx).m_lstAttachments[nSelRow].m_strData.c_str();
+		//write exactly the stored bytes: use the real data size, not the
+		//cached nDataSize, and verify every chunk and the final file size
+		const std::string &strData = g_doc.GetNodeByIdx(pDlg->m_nNodeIdx).m_lstAttachments[nSelRow].m_strData;
+		int nSize = (int)strData.size();
+		const char *szData = strData.data();
 
 		int nPos = 0;
 		int nChunkSize = 2048;
 		int nSaveStep  = 0;
 		int nLoopCnt = 0;
-		size_t nWritten = 0;
+		bool bWriteOK = true;
 
 		while(nPos < nSize)
 		{
 			nSaveStep = min(nChunkSize, nSize-nPos);
-			nWritten = file.Write(szData+nPos, nSaveStep);
+			if(file.Write(szData+nPos, nSaveStep) != nSaveStep){
+				bWriteOK = false;
+				break;
+			}
 			nPos += nSaveStep;
 
 			nLoopCnt++;
@@ -495,8 +506,9 @@ void on_save_file_clicked (GtkButton *button, gpointer user_data)
 				FormatIO_Base::RunLoop();
 		}
 
-		if(!file.Commit()){
-			remove(filename);	//do not leave an incomplete file behind
+		if(!bWriteOK || nPos != nSize || !file.Commit() ||
+		   File64::FileSize(filename) != nSize){
+			remove(filename);	//do not leave an incomplete/wrong-size file behind
 			gtkMessageBox(_("Failed to save the file!"));
 		}
 	}
@@ -629,6 +641,11 @@ void att_list_drag_data_received(GtkWidget *widget, GdkDragContext *context, gin
 					file.Close();
 
 					info.nDataSize = info.m_strData.size();
+					if(File64::FileSize(lstFiles[i].c_str()) >= 0 &&
+					   File64::FileSize(lstFiles[i].c_str()) != info.nDataSize){
+						gtkMessageBox(_("Failed to open input file!"));
+						continue;
+					}
 					info.m_strName = lstFiles[i];
 					std::string::size_type nPos = info.m_strName.find_last_of("\\/");
 					if(nPos != std::string::npos){
@@ -715,22 +732,25 @@ void on_item_executed (GtkTreeView *treeview, GtkTreePath *path, GtkTreeViewColu
 	//show wait dialog (only if not from cmd line)
 	ProgressDlg dlg(200, _("Saving file. Please wait..."), window1);
 
-	int nSize = g_doc.GetNodeByIdx(pDlg->m_nNodeIdx).m_lstAttachments[nSelRow].nDataSize;
-	const char *szData = g_doc.GetNodeByIdx(pDlg->m_nNodeIdx).m_lstAttachments[nSelRow].m_strData.c_str();
+	const std::string &strData = g_doc.GetNodeByIdx(pDlg->m_nNodeIdx).m_lstAttachments[nSelRow].m_strData;
+	int nSize = (int)strData.size();
+	const char *szData = strData.data();
 
 	int nPos = 0;
 	int nChunkSize = 2048;
 	int nSaveStep  = 0;
 	int nLoopCnt = 0;
-	size_t nWritten = 0;
+	bool bWriteOK = true;
 
 	while(nPos < nSize)
 	{
 		nSaveStep = min(nChunkSize, nSize-nPos);
 		ASSERT(nSaveStep > 0);
 
-		nWritten = file.Write(szData+nPos, nSaveStep);
-		ASSERT(nWritten > 0);
+		if(file.Write(szData+nPos, nSaveStep) != nSaveStep){
+			bWriteOK = false;
+			break;
+		}
 
 		nPos += nSaveStep;
 
@@ -739,7 +759,8 @@ void on_item_executed (GtkTreeView *treeview, GtkTreePath *path, GtkTreeViewColu
 			FormatIO_Base::RunLoop();
 	}
 
-	if(!file.Commit() || nPos != nSize){
+	if(!bWriteOK || !file.Commit() || nPos != nSize ||
+	   File64::FileSize(strTmp.c_str()) != nSize){
 		remove(strTmp.c_str());	//do not open an incomplete file
 		gtkMessageBox(_("Failed to save the file!"));
 		return;
