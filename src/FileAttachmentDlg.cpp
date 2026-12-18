@@ -39,6 +39,7 @@ void RefreshMainTitle();
 void UpdateUndoRedoMenus();
 void replaceall(std::string &strData, const char *szFind, const char *szReplace);
 bool Utf8ToLocale(const char *szTxt, std::string &strResult);
+static void on_open_file_clicked(GtkButton *button, gpointer user_data);
 static void on_add_file_clicked(GtkButton *button, gpointer user_data);
 static void on_remove_file_clicked(GtkButton *button, gpointer user_data);
 static void on_save_file_clicked(GtkButton *button, gpointer user_data);
@@ -119,6 +120,7 @@ GtkWidget* FileAttachmentDlg::create_dialog (GtkWidget* parent)
 	GtkWidget *attachments_dialog;
 	GtkWidget *dialog_vbox6;
 	GtkWidget *dialog_action_area6;
+	GtkWidget *open_btn;
 	GtkWidget *add_btn;
 	GtkWidget *remove_btn;
 	GtkWidget *save_btn;
@@ -203,6 +205,11 @@ GtkWidget* FileAttachmentDlg::create_dialog (GtkWidget* parent)
 	gtk_widget_show (dialog_action_area6);
 	gtk_button_box_set_layout (GTK_BUTTON_BOX (dialog_action_area6), GTK_BUTTONBOX_END);
 
+	open_btn = gtk_button_new_with_mnemonic (_("Open"));
+	gtk_widget_show (open_btn);
+	gtk_container_add (GTK_CONTAINER(dialog_action_area6), open_btn);
+	GTK_WIDGET_SET_FLAGS (open_btn, GTK_CAN_DEFAULT);
+
 	add_btn = gtk_button_new_with_mnemonic (_("Add"));
 	gtk_widget_show (add_btn);
 	gtk_container_add (GTK_CONTAINER(dialog_action_area6), add_btn);
@@ -227,6 +234,7 @@ GtkWidget* FileAttachmentDlg::create_dialog (GtkWidget* parent)
 	g_signal_connect (treeview, "drag-data-received",	G_CALLBACK (att_list_drag_data_received), this);
 	g_signal_connect (treeview, "row-activated",		G_CALLBACK (on_item_executed), this);
 
+	g_signal_connect(open_btn,  "clicked", G_CALLBACK (on_open_file_clicked), this);
 	g_signal_connect(add_btn,   "clicked", G_CALLBACK (on_add_file_clicked), this);
 	g_signal_connect(remove_btn,"clicked", G_CALLBACK (on_remove_file_clicked), this);
 	g_signal_connect(save_btn,  "clicked", G_CALLBACK (on_save_file_clicked), this);
@@ -237,6 +245,7 @@ GtkWidget* FileAttachmentDlg::create_dialog (GtkWidget* parent)
 	GLADE_HOOKUP_OBJECT_NO_REF (attachments_dialog, dialog_vbox6, "dialog_vbox6");
 	GLADE_HOOKUP_OBJECT_NO_REF (attachments_dialog, dialog_action_area6, "dialog_action_area6");
 	GLADE_HOOKUP_OBJECT (attachments_dialog, treeview, "treeview");
+	GLADE_HOOKUP_OBJECT (attachments_dialog, open_btn, "open_btn");
 	GLADE_HOOKUP_OBJECT (attachments_dialog, add_btn, "add_btn");
 	GLADE_HOOKUP_OBJECT (attachments_dialog, remove_btn, "remove_btn");
 	GLADE_HOOKUP_OBJECT (attachments_dialog, save_btn, "save_btn");
@@ -245,6 +254,17 @@ GtkWidget* FileAttachmentDlg::create_dialog (GtkWidget* parent)
 	gtk_widget_grab_default (close_btn);
 
 	return attachments_dialog;
+}
+
+void on_open_file_clicked(GtkButton *button, gpointer user_data)
+{
+	FileAttachmentDlg *pDlg = (FileAttachmentDlg *)user_data;
+	if(pDlg->GetSelRow() < 0){
+		gtkMessageBox(_("No attachment selected!"));
+		return;
+	}
+	//same path as double-clicking the attachment row
+	on_item_executed(NULL, NULL, NULL, user_data);
 }
 
 void on_add_file_clicked (GtkButton *button, gpointer user_data)
@@ -464,7 +484,7 @@ void on_save_file_clicked (GtkButton *button, gpointer user_data)
 		int nLoopCnt = 0;
 		size_t nWritten = 0;
 
-		while(nPos < nSize-1)
+		while(nPos < nSize)
 		{
 			nSaveStep = min(nChunkSize, nSize-nPos);
 			nWritten = file.Write(szData+nPos, nSaveStep);
@@ -704,7 +724,7 @@ void on_item_executed (GtkTreeView *treeview, GtkTreePath *path, GtkTreeViewColu
 	int nLoopCnt = 0;
 	size_t nWritten = 0;
 
-	while(nPos < nSize-1)
+	while(nPos < nSize)
 	{
 		nSaveStep = min(nChunkSize, nSize-nPos);
 		ASSERT(nSaveStep > 0);
@@ -719,7 +739,7 @@ void on_item_executed (GtkTreeView *treeview, GtkTreePath *path, GtkTreeViewColu
 			FormatIO_Base::RunLoop();
 	}
 
-	if(!file.Commit()){
+	if(!file.Commit() || nPos != nSize){
 		remove(strTmp.c_str());	//do not open an incomplete file
 		gtkMessageBox(_("Failed to save the file!"));
 		return;
