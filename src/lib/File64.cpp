@@ -116,6 +116,21 @@ bool File64::Open(const char *szPath, unsigned long nFlags)
 	m_nFile	= open(szPath, nOpenFlags, pmode);
 #endif
 
+	//belt and braces: a truncated write target must start empty, so a
+	//shorter new file can never keep the tail of an older, longer one
+	//(attachment Save to file over an existing longer file kept its size)
+	if(m_nFile != -1 && (nOpenFlags & O_TRUNC))
+	{
+#ifndef _WIN32
+		if(0 != ftruncate(m_nFile, 0) || 0 != lseek(m_nFile, 0, SEEK_SET))
+		{
+			close(m_nFile);
+			m_nFile = -1;
+			return false;
+		}
+#endif
+	}
+
 	return (m_nFile != -1);
 }
 
